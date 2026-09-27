@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
-import { Ruler, Square, Trash2, Download, Upload, MapPin, Eye, Layers, Crosshair, AlertTriangle } from 'lucide-react';
+import { Ruler, Square, Trash2, Download, Upload, MapPin, Eye, Layers, Crosshair, AlertTriangle, LocateFixed, Maximize2 } from 'lucide-react';
 import { VN2000_PROVINCES, wgs84ToVn2000 } from '../data/vn2000.js';
 import { loadGoogleMapsAPI } from '../utils/googleMapsLoader.js';
 import GoogleMutant from 'leaflet.gridlayer.googlemutant/src/Leaflet.GoogleMutant.mjs';
@@ -21,6 +21,18 @@ const GOOGLE_BASEMAPS = {
 
 const isGoogleBasemap = (name) => Boolean(GOOGLE_BASEMAPS[name]);
 const googleMapsConfigured = Boolean(import.meta.env.VITE_GOOGLE_MAPS_API_KEY);
+const VALID_BASEMAPS = new Set(['dark', 'satellite', 'osm', ...Object.keys(GOOGLE_BASEMAPS)]);
+
+const getInitialBasemap = () => {
+  try {
+    const saved = window.localStorage.getItem('geosurvey_basemap');
+    if (!VALID_BASEMAPS.has(saved)) return 'dark';
+    if (isGoogleBasemap(saved) && !googleMapsConfigured) return 'dark';
+    return saved;
+  } catch {
+    return 'dark';
+  }
+};
 
 export default function WebGISMap({ selectedCoordinate }) {
   const mapContainerRef = useRef(null);
@@ -31,7 +43,7 @@ export default function WebGISMap({ selectedCoordinate }) {
     measurementGroup: null,
   });
 
-  const [basemap, setBasemap] = useState('dark');
+  const [basemap, setBasemap] = useState(getInitialBasemap);
   const [selectedProvince, setSelectedProvince] = useState(VN2000_PROVINCES[0]); // HCM
   const [points, setPoints] = useState(INITIAL_POINTS);
   const [measureMode, setMeasureMode] = useState(null); // 'distance' | 'area' | null
@@ -40,6 +52,7 @@ export default function WebGISMap({ selectedCoordinate }) {
   const [clickedCoord, setClickedCoord] = useState(null);
   const [googleStatus, setGoogleStatus] = useState(googleMapsConfigured ? 'idle' : 'missing_key'); // 'idle' | 'loading' | 'ready' | 'error' | 'missing_key'
   const [googleError, setGoogleError] = useState(null);
+  const [isLocating, setIsLocating] = useState(false);
 
   // Basemaps dictionary
   const basemapTiles = {
@@ -149,6 +162,104 @@ export default function WebGISMap({ selectedCoordinate }) {
       layersRef.current.tileLayer = newTile;
     }
   }, [basemap, googleStatus]);
+
+  // Persist basemap choice
+  useEffect(() => {
+    localStorage.setItem('geosurvey_basemap', basemap);
+  }, [basemap]);
+
+  // Fly to selected coordinate from VN-2000 Engine
+  useEffect(() => {
+    if (selectedCoordinate && mapInstanceRef.current) {
+      const { lat, lon } = selectedCoordinate;
+      mapInstanceRef.current.flyTo([lat, lon], 16, { duration: 1.5 });
+
+      // Add a pulsing marker at target
+      const targetIcon = L.divIcon({
+        className: 'target-marker',
+        html: `<div style="
+          width: 20px; height: 20px;
+          background: #f5a623;
+          border: 3px solid #fff;
+          border-radius: 50%;
+          box-shadow: 0 0 15px rgba(245,166,35,0.7);
+          animation: pulse 1.5s infinite;
+        "></div>`,
+        iconSize: [20, 20],
+        iconAnchor: [10, 10],
+      });
+      const targetMarker = L.marker([lat, lon], { icon: targetIcon }).addTo(mapInstanceRef.current);
+      targetMarker.bindPopup(`<b>Vị trí từ VN-2000 Engine</b><br>Lat: ${lat}, Lon: ${lon}`).openPopup();
+
+      // Remove after 30 seconds
+      setTimeout(() => {
+        if (mapInstanceRef.current) {
+          mapInstanceRef.current.removeLayer(targetMarker);
+        }
+      }, 30000);
+    }
+  }, [selectedCoordinate]);
+
+  // Geolocation: fly to user's position
+  const handleLocateMe = () => {
+    if (!mapInstanceRef.current) return;
+    setIsLocating(true);
+    mapInstanceRef.current.locate({ setView: true, maxZoom: 16, enableHighAccuracy: true });
+
+    mapInstanceRef.current.once('locationfound', (e) => {
+      setIsLocating(false);
+      const { lat, lng } = e.latlng;
+      const accuracy = e.accuracy;
+
+      // Circle showing accuracy
+      L.circle([lat, lng], {
+        radius: accuracy,
+        color: '#2347e8',
+        fillColor: '#2347e8',
+        fillOpacity: 0.1,
+        weight: 1,
+      }).addTo(mapInstanceRef.current);
+
+      // Marker at user position
+      const userIcon = L.divIcon({
+        className: 'user-location-marker',
+        html: `<div style="
+          width: 14px; height: 14px;
+          background: #2347e8;
+          border: 3px solid #fff;
+          border-radius: 50%;
+          box-shadow: 0 0 10px rgba(35,71,232,0.6);
+        "></div>`,
+        iconSize: [14, 14],
+        iconAnchor: [7, 7],
+      });
+      L.marker([lat, lng], { icon: userIcon })
+        .addTo(mapInstanceRef.current)
+        .bindPopup(`<b>Vị trí hiện tại</b><br>Lat: ${lat.toFixed(6)}, Lon: ${lng.toFixed(6)}<br>Độ chính xác: ±${accuracy.toFixed(0)}m`)
+        .openPopup();
+
+      // Update coordinate display
+      const vn2000 = wgs84ToVn2000(lat, lng, selectedProvince.ktt, 3);
+      setClickedCoord({
+        lat: Number(lat.toFixed(6)),
+        lon: Number(lng.toFixed(6)),
+        vnX: vn2000.x,
+        vnY: vn2000.y,
+      });
+    });
+
+    mapInstanceRef.current.once('locationerror', () => {
+      setIsLocating(false);
+      alert('Không thể xác định vị trí. Vui lòng cho phép trình duyệt truy cập GPS.');
+    });
+  };
+
+  // Fit all markers in view
+  const handleFitAllMarkers = () => {
+    if (!mapInstanceRef.current || points.length === 0) return;
+    const bounds = L.latLngBounds(points.map((p) => [p.lat, p.lon]));
+    mapInstanceRef.current.flyToBounds(bounds, { padding: [50, 50], duration: 1 });
+  };
 
   // Keep measureMode accessible inside map click listener
   const measureModeRef = useRef(measureMode);
@@ -457,6 +568,26 @@ export default function WebGISMap({ selectedCoordinate }) {
               <div>VN-2000 X: <span className="text-[#00d4aa]">{clickedCoord.vnX.toLocaleString()} m</span> (Bắc)</div>
               <div>VN-2000 Y: <span className="text-[#00d4aa]">{clickedCoord.vnY.toLocaleString()} m</span> (Đông)</div>
               <div className="text-[10px] text-[#94a3b8] pt-1">KTT {selectedProvince.name}: {selectedProvince.kttStr} (Múi 3°)</div>
+              <div className="pt-2 border-t border-[#1e3a5f]/60 flex items-center space-x-2">
+                <a
+                  href={`https://www.google.com/maps?q=${clickedCoord.lat},${clickedCoord.lon}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center space-x-1 px-2 py-0.5 rounded bg-[#111827] text-[#38bdf8] hover:text-white border border-[#1e3a5f] hover:border-[#38bdf8] text-[10px] transition-colors"
+                >
+                  <span>Mở Google Maps ↗</span>
+                </a>
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigator.clipboard.writeText(`${clickedCoord.vnX.toFixed(3)}, ${clickedCoord.vnY.toFixed(3)}`);
+                    alert('Đã sao chép tọa độ VN-2000 (X, Y)');
+                  }}
+                  className="px-2 py-0.5 rounded bg-[#111827] text-[#00d4aa] hover:text-white border border-[#1e3a5f] hover:border-[#00d4aa] text-[10px] transition-colors"
+                >
+                  Sao chép VN-2000
+                </button>
+              </div>
             </div>
           ) : (
             <p className="text-[11px] text-[#94a3b8]">Click bất kỳ trên bản đồ để lấy tọa độ WGS-84 và chuyển sang VN-2000.</p>
@@ -478,8 +609,29 @@ export default function WebGISMap({ selectedCoordinate }) {
           )}
         </div>
 
-        {/* Import GeoJSON HUD overlay */}
-        <div className="absolute top-4 right-4 z-20">
+        {/* Map quick controls HUD overlay */}
+        <div className="absolute top-4 right-4 z-20 flex flex-col items-end gap-2">
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={handleFitAllMarkers}
+              className="flex items-center space-x-2 px-3 py-1.5 rounded-lg bg-[#060b18]/90 border border-[#1e3a5f] hover:border-[#00d4aa] text-white font-mono text-xs backdrop-blur-md shadow-lg transition-colors"
+              title="Đưa toàn bộ mốc trắc địa vào khung nhìn"
+            >
+              <Maximize2 className="w-3.5 h-3.5 text-[#00d4aa]" />
+              <span>Toàn bộ mốc</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleLocateMe}
+              disabled={isLocating}
+              className="flex items-center space-x-2 px-3 py-1.5 rounded-lg bg-[#060b18]/90 border border-[#1e3a5f] hover:border-[#2347e8] text-white font-mono text-xs backdrop-blur-md shadow-lg transition-colors disabled:opacity-60 disabled:cursor-wait"
+              title="Dùng GPS của thiết bị"
+            >
+              <LocateFixed className={`w-3.5 h-3.5 text-[#38bdf8] ${isLocating ? 'animate-spin' : ''}`} />
+              <span>{isLocating ? 'Đang định vị...' : 'Vị trí của tôi'}</span>
+            </button>
+          </div>
           <label className="cursor-pointer flex items-center space-x-2 px-3 py-1.5 rounded-lg bg-[#060b18]/90 border border-[#1e3a5f] hover:border-[#00d4aa] text-white font-mono text-xs backdrop-blur-md shadow-lg transition-colors">
             <Upload className="w-3.5 h-3.5 text-[#00d4aa]" />
             <span>Nhập GeoJSON</span>

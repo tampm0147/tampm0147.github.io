@@ -197,7 +197,7 @@ export default function WebGISMap({ frameSelection, onFrameChange, points, onPoi
         Đọc tọa độ song song WGS-84 và VN-2000, đo chiều dài và diện tích trên mặt phẳng VN-2000, nhập và xuất CSV, GeoJSON.
       </PageHeader>
 
-      <div ref={messagesRef} className="space-y-6 empty:hidden scroll-mt-20">
+      <div ref={messagesRef} className="space-y-6 empty:hidden">
         {notice && (
           <Notice
             level={notice.level}

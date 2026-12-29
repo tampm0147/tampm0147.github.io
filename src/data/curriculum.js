@@ -1,3 +1,5 @@
+import { normalizeText } from '../utils/text.js';
+
 // Curriculum knowledge catalog (HK1–HK6) for Geomatics Studio.
 // Summaries and source citations are verified against local coursework archives;
 // no source files or local disk paths are exposed to the UI.
@@ -29,7 +31,7 @@ export const TOOL_META = {
   },
   terrain3d: {
     id: 'terrain3d',
-    label: 'Mở Mô phỏng 3D',
+    label: 'Mở Địa hình 3D',
     shortLabel: '3D Terrain',
     description: 'Quan sát mô hình bề mặt địa hình và độ cao trực quan',
   },
@@ -686,24 +688,51 @@ export const CURRICULUM_COURSES = [
   },
 ];
 
-function normalizeSearchText(value) {
-  return String(value || '')
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/đ/g, 'd')
-    .replace(/Đ/g, 'D')
-    .toLowerCase()
-    .trim();
-}
-
+// Title search: every course whose name contains the query, with or without accents
 export function filterCourses(courses, { semester = null, query = '' } = {}) {
-  const normalizedQuery = normalizeSearchText(query);
+  const normalizedQuery = normalizeText(query);
 
   return courses.filter((course) => {
     if (semester !== null && semester !== 'all' && course.semester !== Number(semester)) {
       return false;
     }
     if (!normalizedQuery) return true;
-    return normalizeSearchText(course.title).includes(normalizedQuery);
+    return normalizeText(course.title).includes(normalizedQuery);
   });
+}
+
+// Looks into the whole course: first the phrase in the title, then the phrase in the text. Single
+// words count only when the phrase occurs nowhere. Vietnamese terms are made of common syllables,
+// so "bình sai" (adjustment) would otherwise find "trung bình" and "sai số" (mean, error).
+//   returns [{ course, excerpt }]; excerpt { text, start, end } marks the first hit in the text
+export function searchCourses(courses, { semester = null, query = '' } = {}) {
+  const phrase = normalizeText(query).replace(/\s+/g, ' ');
+  const inSemester = filterCourses(courses, { semester });
+  if (!phrase) return inSemester.map((course) => ({ course, excerpt: null }));
+
+  const words = phrase.split(' ');
+  const results = [];
+  for (const course of inSemester) {
+    const texts = [course.summary, ...course.points, ...course.sources.map((source) => source.title)];
+    // One letter in, one letter out: positions in the plain text are positions in the original
+    const plain = texts.map(normalizeText);
+    const excerptFor = (needle) => {
+      const index = plain.findIndex((text) => text.includes(needle));
+      if (index < 0) return null;
+      const start = plain[index].indexOf(needle);
+      return { text: texts[index], start, end: start + needle.length };
+    };
+    const title = normalizeText(course.title);
+    const everything = [title, ...plain].join(' ');
+    if (title.includes(phrase)) results.push({ rank: 0, course, excerpt: null });
+    else if (excerptFor(phrase)) results.push({ rank: 1, course, excerpt: excerptFor(phrase) });
+    else if (words.every((word) => everything.includes(word))) {
+      results.push({ rank: 2, course, excerpt: words.map(excerptFor).find(Boolean) ?? null });
+    }
+  }
+  const phraseFound = results.some(({ rank }) => rank < 2);
+  return results
+    .filter(({ rank }) => rank < 2 || !phraseFound)
+    .sort((a, b) => a.rank - b.rank)
+    .map(({ course, excerpt }) => ({ course, excerpt }));
 }

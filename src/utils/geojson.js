@@ -1,6 +1,6 @@
 import { isInVietnam, meridianFromEpsg, vn2000ToWgs84 } from '../data/vn2000.js';
+import { findTitle } from './columns.js';
 import { parseNumber } from './numbers.js';
-import { findTitle } from './points.js';
 
 // How deeply the coordinates of each geometry type are nested
 const DEPTH = { Point: 0, MultiPoint: 1, LineString: 1, MultiLineString: 2, Polygon: 2, MultiPolygon: 3 };

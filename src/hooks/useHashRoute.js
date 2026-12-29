@@ -14,6 +14,9 @@ export function useHashRoute() {
   return useMemo(() => parseHash(hash), [hash]);
 }
 
-export function navigate(tab, courseId = null) {
-  window.location.hash = buildHash(tab, courseId);
+// replace: the current entry of the history gives way instead of getting a successor
+export function navigate(tab, courseId = null, { replace = false } = {}) {
+  const hash = buildHash(tab, courseId);
+  if (replace) window.location.replace(hash);
+  else window.location.hash = hash;
 }

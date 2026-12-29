@@ -1,395 +1,305 @@
-import React, { useEffect, useRef, useState } from 'react';
-import * as THREE from 'three';
-import { Box, Layers, Play, Pause, RotateCcw, Activity, Eye, Sliders, Maximize2 } from 'lucide-react';
+import React, { useDeferredValue, useMemo, useState, useTransition } from 'react';
+import { Download, FileUp, Undo2 } from 'lucide-react';
+import SectionChart from './terrain/SectionChart.jsx';
+import SurfaceCanvas from './terrain/SurfaceCanvas.jsx';
+import { RAMP_CSS } from './terrain/ramp.js';
+import { Button, Field, FileButton, Notice, PageHeader, Panel, Segmented } from './ui.jsx';
+import { downloadCsv } from '../utils/exports.js';
+import { readTextFile } from '../utils/files.js';
+import {
+  boundsOf, dropLongTriangles, exampleFile, GRID_SIZE, heightStats, longestSides, median, parseHeights, sectionThrough,
+  simulatedSurface, surfaceFromPoints,
+} from '../utils/terrain.js';
+
+const SIMULATION = simulatedSurface();
+const EXAMPLE = 'mau-mo-phong.csv';
+const MODES = [
+  { value: 'surface', label: 'Bề mặt' },
+  { value: 'wireframe', label: 'Lưới tam giác' },
+  { value: 'points', label: 'Điểm' },
+];
+const ORDERS = [
+  { value: 'north', label: 'X Bắc, Y Đông' },
+  { value: 'east', label: 'X Đông, Y Bắc' },
+];
+const AXES = [
+  { value: 'ew', label: 'Tây sang Đông' },
+  { value: 'ns', label: 'Nam lên Bắc' },
+];
+const GAPS = [
+  { value: 0, label: 'Nối tất cả các điểm' },
+  { value: 10, label: 'Bỏ cạnh dài hơn 10 lần thường gặp' },
+  { value: 5, label: 'Bỏ cạnh dài hơn 5 lần thường gặp' },
+  { value: 3, label: 'Bỏ cạnh dài hơn 3 lần thường gặp' },
+];
+const metres = (value, digits = 2) => `${value.toFixed(digits)} m`;
+const wantsStillness = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+function readSource(source, order, hasCode) {
+  if (!source) return { surface: SIMULATION, points: null, error: null };
+  try {
+    const points = parseHeights(source.text, { order, hasCode });
+    return { surface: surfaceFromPoints(points, source.name), points, error: null };
+  } catch (error) {
+    return { surface: null, points: null, error: error.message };
+  }
+}
+
+function Stat({ label, value }) {
+  return (
+    <div>
+      <dt className="text-sm text-muted">{label}</dt>
+      <dd className="font-mono text-lg font-semibold text-ink">{value}</dd>
+    </div>
+  );
+}
+
+function FileNotes({ points, surface, order }) {
+  const { skipped, noData, problems, orderKnown, contradiction } = points;
+  return (
+    <>
+      {contradiction && (
+        <Notice level="warn">Số liệu giống thứ tự ngược lại. Chọn sai thứ tự thì địa hình bị lật như soi gương.</Notice>
+      )}
+      {!orderKnown && order === 'auto' && (
+        <Notice>
+          Số liệu không cho biết cột nào là hướng Bắc. Trang đang đọc X là Bắc; nếu file ghi hướng Đông trước, hãy đổi lại.
+        </Notice>
+      )}
+      {skipped > 0 && (
+        <Notice level="warn">
+          Bỏ qua {skipped} dòng: {problems.map(({ line, reason }) => `dòng ${line} ${reason}`).join('; ')}
+          {skipped > problems.length && '…'}
+        </Notice>
+      )}
+      {noData > 0 && <Notice>{noData} điểm mang mã “không có số liệu” (như -9999) đã được loại.</Notice>}
+      {surface.thinned && (
+        <Notice>
+          File có {points.count} điểm. Bề mặt dựng từ mỗi {surface.thinned} điểm lấy 1; thống kê tính trên toàn bộ.
+        </Notice>
+      )}
+      {surface.unused > 0 && <Notice>{surface.unused} điểm trùng vị trí với điểm khác, không dùng để dựng bề mặt.</Notice>}
+    </>
+  );
+}
 
 export default function TerrainViewer3D() {
-  const mountRef = useRef(null);
-  const sceneRef = useRef(null);
-  const rendererRef = useRef(null);
-  const terrainMeshRef = useRef(null);
-  const pointCloudRef = useRef(null);
-  const laserBeamRef = useRef(null);
-
-  // States
-  const [viewMode, setViewMode] = useState('elevation'); // 'elevation' | 'wireframe' | 'pointcloud'
+  const [source, setSource] = useState(null); // { name, text }; null shows the simulation
+  const [order, setOrder] = useState('auto');
+  const [hasCode, setHasCode] = useState('auto');
+  const [fileError, setFileError] = useState(null);
+  const [reading, startReading] = useTransition();
+  const [mode, setMode] = useState('surface');
   const [exaggeration, setExaggeration] = useState(1.5);
-  const [isScanning, setIsScanning] = useState(true);
-  const stats = { grid: '128 × 128', source: 'Hàm mô phỏng' };
+  const [gap, setGap] = useState(0);
+  const [spin, setSpin] = useState(() => !wantsStillness());
+  const [axis, setAxis] = useState('ew');
+  const [position, setPosition] = useState(50);
+  const [probe, setProbe] = useState(null);
 
-  useEffect(() => {
-    if (!mountRef.current) return;
+  const { surface: ownSurface, points, error } = useMemo(() => readSource(source, order, hasCode), [source, order, hasCode]);
+  const surface = ownSurface ?? SIMULATION;
+  const own = surface !== SIMULATION;
+  const sides = useMemo(() => (own ? longestSides(surface) : null), [surface]);
+  const usual = useMemo(() => (sides ? median(sides) : 0), [sides]);
+  const triangles = useMemo(
+    () => (own && gap ? dropLongTriangles(surface.triangles, sides, usual * gap) : surface.triangles),
+    [surface, sides, usual, gap]
+  );
+  const stats = useMemo(() => (own ? heightStats(points.height) : null), [points, own]);
+  const bounds = useMemo(() => boundsOf(surface), [surface]);
 
-    // Dimensions
-    const width = mountRef.current.clientWidth;
-    const height = mountRef.current.clientHeight || 550;
+  const cutAt = useDeferredValue(position); // the slider stays smooth on large files
+  const section = useMemo(() => {
+    const [min, max] = axis === 'ew' ? [bounds.minN, bounds.maxN] : [bounds.minE, bounds.maxE];
+    const value = min + ((max - min) * cutAt) / 100;
+    return { axis, value, lines: sectionThrough({ ...surface, triangles }, axis, value) };
+  }, [surface, triangles, bounds, axis, cutAt]);
+  const length = axis === 'ew' ? bounds.maxE - bounds.minE : bounds.maxN - bounds.minN;
 
-    // Scene
-    const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x060b18);
-    scene.fog = new THREE.FogExp2(0x060b18, 0.015);
-    sceneRef.current = scene;
-
-    // Camera
-    const camera = new THREE.PerspectiveCamera(45, width / height, 1, 1000);
-    camera.position.set(0, 45, 65);
-    camera.lookAt(0, 0, 0);
-
-    // Renderer
-    const renderer = new THREE.WebGLRenderer({ antialias: true });
-    renderer.setSize(width, height);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-    mountRef.current.appendChild(renderer.domElement);
-    rendererRef.current = renderer;
-
-    // Lighting
-    const ambientLight = new THREE.AmbientLight(0xffffff, 0.7);
-    scene.add(ambientLight);
-
-    const dirLight = new THREE.DirectionalLight(0x00d4aa, 1.2);
-    dirLight.position.set(20, 40, 20);
-    scene.add(dirLight);
-
-    const blueLight = new THREE.DirectionalLight(0x2347e8, 0.8);
-    blueLight.position.set(-20, 20, -20);
-    scene.add(blueLight);
-
-    // Grid helper on base
-    const gridHelper = new THREE.GridHelper(80, 20, 0x1e3a5f, 0x0f1f38);
-    gridHelper.position.y = -5;
-    scene.add(gridHelper);
-
-    // Generate Procedural Topography
-    const GRID_SIZE = 128;
-    const geometry = new THREE.PlaneGeometry(60, 60, GRID_SIZE - 1, GRID_SIZE - 1);
-    geometry.rotateX(-Math.PI / 2);
-
-    const pos = geometry.attributes.position;
-    const colors = [];
-    const color = new THREE.Color();
-
-    for (let i = 0; i < pos.count; i++) {
-      const x = pos.getX(i);
-      const z = pos.getZ(i);
-
-      // Realistic topography formula (combination of sines and cosines)
-      const h1 = Math.sin(x * 0.12) * Math.cos(z * 0.12) * 5;
-      const h2 = Math.sin(x * 0.25 + 1.2) * Math.sin(z * 0.25) * 2.5;
-      const h3 = Math.cos(Math.sqrt(x * x + z * z) * 0.15) * 4;
-      const elev = (h1 + h2 + h3 + 6) * 0.8;
-
-      pos.setY(i, elev * exaggeration);
-
-      // Color mapping by elevation (Hypsometric Tinting)
-      const normY = (elev + 2) / 14;
-      if (normY < 0.25) {
-        color.setHSL(0.55, 0.8, 0.3); // Deep river/valley blue
-      } else if (normY < 0.5) {
-        color.setHSL(0.38, 0.7, 0.45); // Lowland green
-      } else if (normY < 0.75) {
-        color.setHSL(0.12, 0.8, 0.5); // Highlands amber/orange
-      } else {
-        color.setHSL(0.95, 0.7, 0.6); // Mountain peak
-      }
-      colors.push(color.r, color.g, color.b);
+  const load = (name, text) => {
+    setFileError(null);
+    setProbe(null);
+    setOrder('auto');
+    setHasCode('auto');
+    setGap(0);
+    setSpin(false);
+    setExaggeration(1);
+    startReading(() => setSource({ name, text }));
+  };
+  const openFile = async (file) => {
+    try {
+      load(file.name, await readTextFile(file, 60));
+    } catch (reason) {
+      setFileError(reason.message);
     }
-
-    geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-    geometry.computeVertexNormals();
-
-    // 1. Terrain Mesh
-    const material = new THREE.MeshStandardMaterial({
-      vertexColors: true,
-      roughness: 0.8,
-      metalness: 0.1,
-      wireframe: false,
-    });
-    const mesh = new THREE.Mesh(geometry, material);
-    scene.add(mesh);
-    terrainMeshRef.current = mesh;
-
-    // 2. Point Cloud Representation
-    const pointsMat = new THREE.PointsMaterial({
-      size: 0.35,
-      vertexColors: true,
-      transparent: true,
-      opacity: 0.9,
-    });
-    const pointCloud = new THREE.Points(geometry, pointsMat);
-    pointCloud.visible = false;
-    scene.add(pointCloud);
-    pointCloudRef.current = pointCloud;
-
-    // 3. Laser Scanner Plane (LiDAR beam simulation)
-    const laserGeom = new THREE.PlaneGeometry(60, 2);
-    laserGeom.rotateX(-Math.PI / 2);
-    const laserMat = new THREE.MeshBasicMaterial({
-      color: 0x00d4aa,
-      transparent: true,
-      opacity: 0.35,
-      side: THREE.DoubleSide,
-    });
-    const laser = new THREE.Mesh(laserGeom, laserMat);
-    laser.position.y = 12;
-    scene.add(laser);
-    laserBeamRef.current = laser;
-
-    // Simple Orbit interaction
-    let isDragging = false;
-    let prevMouseX = 0;
-    let prevMouseY = 0;
-
-    const onMouseDown = (e) => {
-      isDragging = true;
-      prevMouseX = e.clientX;
-      prevMouseY = e.clientY;
-    };
-
-    const onMouseMove = (e) => {
-      if (!isDragging) return;
-      const deltaX = e.clientX - prevMouseX;
-      const deltaY = e.clientY - prevMouseY;
-      mesh.rotation.y += deltaX * 0.008;
-      pointCloud.rotation.y += deltaX * 0.008;
-      camera.position.y = Math.max(10, Math.min(80, camera.position.y - deltaY * 0.1));
-      camera.lookAt(0, 0, 0);
-      prevMouseX = e.clientX;
-      prevMouseY = e.clientY;
-    };
-
-    const onMouseUp = () => {
-      isDragging = false;
-    };
-
-    const domEl = renderer.domElement;
-    domEl.addEventListener('mousedown', onMouseDown);
-    window.addEventListener('mousemove', onMouseMove);
-    window.addEventListener('mouseup', onMouseUp);
-
-    // Animation Loop
-    let animationFrameId;
-    let laserDir = 1;
-
-    const animate = () => {
-      animationFrameId = requestAnimationFrame(animate);
-
-      // Slow terrain rotation when not dragging
-      if (!isDragging) {
-        mesh.rotation.y += 0.0015;
-        pointCloud.rotation.y += 0.0015;
-      }
-
-      // Laser scan motion
-      if (laserBeamRef.current && isScanning) {
-        laserBeamRef.current.position.z += 0.25 * laserDir;
-        if (laserBeamRef.current.position.z > 30) laserDir = -1;
-        if (laserBeamRef.current.position.z < -30) laserDir = 1;
-      }
-
-      renderer.render(scene, camera);
-    };
-
-    animate();
-
-    // Handle Resize
-    const handleResize = () => {
-      if (!mountRef.current) return;
-      const w = mountRef.current.clientWidth;
-      const h = mountRef.current.clientHeight || 550;
-      camera.aspect = w / h;
-      camera.updateProjectionMatrix();
-      renderer.setSize(w, h);
-    };
-
-    window.addEventListener('resize', handleResize);
-
-    return () => {
-      cancelAnimationFrame(animationFrameId);
-      domEl.removeEventListener('mousedown', onMouseDown);
-      window.removeEventListener('mousemove', onMouseMove);
-      window.removeEventListener('mouseup', onMouseUp);
-      window.removeEventListener('resize', handleResize);
-      renderer.dispose();
-      if (mountRef.current) {
-        mountRef.current.innerHTML = '';
-      }
-    };
-  }, []);
-
-  // Update View Mode (elevation / wireframe / pointcloud)
-  useEffect(() => {
-    if (!terrainMeshRef.current || !pointCloudRef.current) return;
-
-    if (viewMode === 'elevation') {
-      terrainMeshRef.current.visible = true;
-      terrainMeshRef.current.material.wireframe = false;
-      pointCloudRef.current.visible = false;
-    } else if (viewMode === 'wireframe') {
-      terrainMeshRef.current.visible = true;
-      terrainMeshRef.current.material.wireframe = true;
-      pointCloudRef.current.visible = false;
-    } else if (viewMode === 'pointcloud') {
-      terrainMeshRef.current.visible = false;
-      pointCloudRef.current.visible = true;
-    }
-  }, [viewMode]);
-
-  // Update Exaggeration
-  useEffect(() => {
-    if (!terrainMeshRef.current) return;
-    const geom = terrainMeshRef.current.geometry;
-    const pos = geom.attributes.position;
-    for (let i = 0; i < pos.count; i++) {
-      const x = pos.getX(i);
-      const z = pos.getZ(i);
-      const h1 = Math.sin(x * 0.12) * Math.cos(z * 0.12) * 5;
-      const h2 = Math.sin(x * 0.25 + 1.2) * Math.sin(z * 0.25) * 2.5;
-      const h3 = Math.cos(Math.sqrt(x * x + z * z) * 0.15) * 4;
-      const elev = (h1 + h2 + h3 + 6) * 0.8;
-      pos.setY(i, elev * exaggeration);
-    }
-    pos.needsUpdate = true;
-    geom.computeVertexNormals();
-  }, [exaggeration]);
+  };
+  const showSimulation = () => {
+    setSource(null);
+    setProbe(null);
+    setExaggeration(1.5);
+    setFileError(null);
+  };
+  const usedOrder = points?.order ?? 'north';
 
   return (
-    <div className="space-y-8 py-6 max-w-6xl mx-auto font-sans">
-      {/* Title */}
-      <div className="border-b border-[#1e3a5f]/60 pb-6 flex flex-col md:flex-row md:items-end justify-between gap-4">
-        <div>
-          <div className="inline-flex items-center space-x-2 text-xs font-mono text-[#00d4aa] mb-2 uppercase tracking-wider">
-            <Box className="w-4 h-4" />
-            <span>3D WEBGL • MÔ PHỎNG ĐỊA HÌNH</span>
+    <div className="space-y-6">
+      <PageHeader title="Địa hình 3D">
+        Mặc định là mặt mô phỏng sinh bằng công thức. Nạp file điểm X, Y, Z của bạn để dựng bề mặt TIN thật, ngay trên trình
+        duyệt.
+      </PageHeader>
+
+      {/* Document order is the order on phones: model, data, section. Wide screens put the data beside both. */}
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_22rem] lg:grid-rows-[auto_1fr] items-start">
+        <section aria-label="Mô hình 3D" className="min-w-0 rounded-lg border border-line bg-deep overflow-hidden">
+          <div className="p-3 border-b border-line/70">
+            <Segmented label="Cách hiển thị" hideLabel options={MODES} value={mode} onChange={setMode} />
           </div>
-          <h2 className="text-3xl font-extrabold text-white">
-            Mô phỏng 3D địa hình trên trình duyệt
-          </h2>
-          <p className="text-sm text-[#94a3b8] mt-2 max-w-2xl">
-            Mặt địa hình được sinh bằng hàm tuần hoàn trên lưới 128 × 128, không nạp DEM, DSM hay point cloud đo thật.
-            Có thể xem mặt tô cao độ, khung dây và lưới điểm của cùng một mô hình mô phỏng.
-          </p>
-        </div>
-
-        {/* Live HUD Quick stats */}
-        <div className="flex items-center space-x-4 bg-[#0a0f1a] p-3 rounded-xl border border-[#1e3a5f]/80 font-mono text-xs">
-          <div>
-            <div className="text-[10px] text-[#94a3b8]">LƯỚI MÔ PHỎNG:</div>
-            <div className="font-bold text-[#00d4aa]">{stats.grid}</div>
-          </div>
-          <div className="h-6 w-px bg-[#1e3a5f]" />
-          <div>
-            <div className="text-[10px] text-[#94a3b8]">NGUỒN ĐỘ CAO:</div>
-            <div className="font-bold text-[#38bdf8]">{stats.source}</div>
-          </div>
-        </div>
-      </div>
-
-      {/* Main 3D Canvas Box */}
-      <div className="relative rounded-2xl overflow-hidden border border-[#1e3a5f]/80 shadow-2xl bg-[#060b18]">
-        {/* 3D Container */}
-        <div ref={mountRef} className="w-full h-[540px] cursor-grab active:cursor-grabbing" />
-
-        {/* Top Control Bar HUD */}
-        <div className="absolute top-4 left-4 z-20 flex flex-wrap items-center gap-2 p-2 rounded-xl bg-[#060b18]/85 border border-[#1e3a5f] backdrop-blur-md font-mono text-xs shadow-xl">
-          <span className="text-[#94a3b8] px-2">Chế độ hiển thị:</span>
-          {[
-            { id: 'elevation', label: 'Mặt tô cao độ' },
-            { id: 'wireframe', label: 'Khung dây lưới' },
-            { id: 'pointcloud', label: 'Lưới điểm mô phỏng' },
-          ].map((mode) => (
-            <button
-              key={mode.id}
-              onClick={() => setViewMode(mode.id)}
-              className={`px-3 py-1.5 rounded-lg transition-all ${
-                viewMode === mode.id
-                  ? 'bg-[#00d4aa] text-[#060b18] font-bold shadow-md shadow-[#00d4aa]/20'
-                  : 'text-[#94a3b8] hover:text-white hover:bg-[#111827]'
-              }`}
-            >
-              {mode.label}
-            </button>
-          ))}
-        </div>
-
-        {/* Laser Scanner toggle & Exaggeration HUD */}
-        <div className="absolute bottom-4 left-4 right-4 z-20 flex flex-col sm:flex-row items-center justify-between gap-4 p-4 rounded-xl bg-[#060b18]/85 border border-[#1e3a5f] backdrop-blur-md font-mono text-xs shadow-xl">
-          {/* Slider */}
-          <div className="flex items-center space-x-3 w-full sm:w-auto">
-            <Sliders className="w-4 h-4 text-[#00d4aa]" />
-            <span className="text-[#94a3b8] whitespace-nowrap">Phóng đại cao độ Z:</span>
-            <input
-              type="range"
-              min="0.5"
-              max="3.0"
-              step="0.1"
-              value={exaggeration}
-              onChange={(e) => setExaggeration(parseFloat(e.target.value))}
-              className="w-36 accent-[#00d4aa]"
+          <div className={`relative h-[56svh] min-h-80 lg:h-[34rem] transition-opacity ${reading ? 'opacity-40' : ''}`}>
+            <SurfaceCanvas
+              surface={surface}
+              triangles={triangles}
+              mode={mode}
+              exaggeration={exaggeration}
+              spin={spin}
+              onSpinEnd={() => setSpin(false)}
+              section={section}
+              probe={probe}
+              label={own ? `Bề mặt TIN từ ${surface.name}` : 'Mặt địa hình mô phỏng'}
             />
-            <span className="text-[#00d4aa] font-bold w-10">{exaggeration}x</span>
-          </div>
-
-          {/* Laser Scanner Toggle */}
-          <div className="flex items-center space-x-3">
-            <button
-              onClick={() => setIsScanning(!isScanning)}
-              className={`flex items-center space-x-2 px-3 py-1.5 rounded-lg border transition-all ${
-                isScanning
-                  ? 'bg-[#00d4aa]/15 text-[#00d4aa] border-[#00d4aa]'
-                  : 'bg-[#111827] text-[#94a3b8] border-[#1e3a5f]'
-              }`}
-            >
-              {isScanning ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
-              <span>Mặt quét minh họa: {isScanning ? 'ĐANG CHẠY' : 'TẮT'}</span>
-            </button>
-            <div className="text-[11px] text-[#94a3b8] hidden md:block">
-              (Kéo chuột để xoay góc nhìn 360°)
+            <div className="absolute bottom-3 left-3 flex items-stretch gap-2 text-xs text-ink pointer-events-none">
+              <div className="w-3 h-24 rounded-sm" style={{ background: RAMP_CSS }} />
+              <div className="flex flex-col justify-between font-mono">
+                <span>{own ? metres(bounds.maxH) : 'cao'}</span>
+                <span>{own ? metres(bounds.minH) : 'thấp'}</span>
+              </div>
             </div>
           </div>
-        </div>
-      </div>
+          <p className="px-4 py-2 border-t border-line/70 text-xs text-muted">
+            {own ? (
+              <>Nguồn: {surface.name}, {triangles.length / 3} tam giác. Điểm và cao độ lấy nguyên từ file.</>
+            ) : (
+              <>Mô phỏng bằng hàm lượng giác trên lưới {GRID_SIZE} × {GRID_SIZE}, không phải DEM hay số liệu đo.</>
+            )}
+          </p>
+        </section>
 
-      {/* Terrain Cross Section Visualizer */}
-      <div className="p-6 rounded-xl bg-[#0a0f1a] border border-[#1e3a5f]/60 font-mono space-y-4">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center space-x-2 text-[#00d4aa]">
-            <Activity className="w-4 h-4" />
-            <h3 className="font-bold text-sm text-white">MẶT CẮT MINH HỌA (KHÔNG PHẢI SỐ LIỆU ĐO)</h3>
+        <div className="space-y-6 lg:col-start-2 lg:row-start-1 lg:row-span-2">
+          <Panel title="Dữ liệu" bodyClassName="p-4 space-y-4">
+            <div className="flex flex-wrap gap-2">
+              <FileButton variant="primary" accept=".xyz,.csv,.txt,.asc,.pts,text/csv,text/plain" icon={FileUp} onFile={openFile}>
+                Nạp file X, Y, Z
+              </FileButton>
+              {own || error ? (
+                <Button icon={Undo2} onClick={showSimulation}>Về mặt mô phỏng</Button>
+              ) : (
+                <Button onClick={() => load(EXAMPLE, exampleFile())}>Thử với file mẫu</Button>
+              )}
+            </div>
+            <div role="status" className="space-y-3 empty:hidden">
+              {reading && <p className="text-sm text-muted">Đang dựng bề mặt…</p>}
+              {(fileError || error) && <Notice level="error">{fileError ?? error}</Notice>}
+              {own && source.name === EXAMPLE && (
+                <Notice action={<Button icon={Download} onClick={() => downloadCsv(EXAMPLE, source.text)}>Tải về</Button>}>
+                  File mẫu sinh bằng hàm mô phỏng, không phải số liệu đo.
+                </Notice>
+              )}
+              {own && <FileNotes points={points} surface={surface} order={order} />}
+            </div>
+            {own ? (
+              <>
+                <Segmented label="Hai cột đầu của tọa độ" options={ORDERS} value={usedOrder} onChange={setOrder} />
+                <label className="flex items-center gap-2 min-h-10 text-sm cursor-pointer">
+                  <input
+                    type="checkbox"
+                    className="w-4 h-4 accent-contour"
+                    checked={points.hasCode}
+                    onChange={(event) => setHasCode(event.target.checked)}
+                  />
+                  Cột đầu tiên là mã điểm
+                </label>
+              </>
+            ) : (
+              <p className="text-sm text-muted">
+                Mỗi dòng một điểm: X (Bắc), Y (Đông), Z, tính bằng mét; có thể có mã điểm ở đầu. Nhận file CSV, TXT, XYZ tới 60
+                MB. File được đọc trên máy bạn, không tải lên đâu.
+              </p>
+            )}
+          </Panel>
+
+          {own && (
+            <Panel title="Thống kê cao độ">
+              <dl className="grid grid-cols-2 gap-x-4 gap-y-3">
+                <Stat label="Cao nhất" value={metres(stats.max, 3)} />
+                <Stat label="Thấp nhất" value={metres(stats.min, 3)} />
+                <Stat label="Trung bình" value={metres(stats.mean, 3)} />
+                <Stat label="Chênh cao" value={metres(stats.range, 3)} />
+                <Stat label="Số điểm" value={stats.count} />
+                <Stat label="Cạnh thường gặp" value={`~${usual.toFixed(usual < 10 ? 1 : 0)} m`} />
+              </dl>
+              <p className="mt-3 text-xs text-muted">
+                Phạm vi {(bounds.maxE - bounds.minE).toFixed(0)} m theo hướng Đông, {(bounds.maxN - bounds.minN).toFixed(0)} m theo
+                hướng Bắc. Trung bình là trung bình cộng của các điểm trong file.
+              </p>
+            </Panel>
+          )}
+
+          <Panel title="Hiển thị" bodyClassName="p-4 space-y-4">
+            <Field label={`Phóng đại cao độ: ${exaggeration} lần`} hint={own && exaggeration !== 1 ? 'Chỉ đổi hình vẽ, không đổi số liệu.' : undefined}>
+              {(attributes) => (
+                <input
+                  {...attributes}
+                  type="range"
+                  min="0.5"
+                  max={own ? 10 : 3}
+                  step="0.5"
+                  value={exaggeration}
+                  onChange={(event) => setExaggeration(Number(event.target.value))}
+                  className="w-full h-10 accent-contour"
+                />
+              )}
+            </Field>
+            {own && (
+              <Field label="Khoảng trống giữa các điểm">
+                {(attributes) => (
+                  <select {...attributes} className="control" value={gap} onChange={(event) => setGap(Number(event.target.value))}>
+                    {GAPS.map(({ value, label }) => (
+                      <option key={value} value={value}>{value ? `${label} (${(usual * value).toFixed(0)} m)` : label}</option>
+                    ))}
+                  </select>
+                )}
+              </Field>
+            )}
+            <label className="flex items-center gap-2 min-h-10 text-sm cursor-pointer">
+              <input type="checkbox" className="w-4 h-4 accent-contour" checked={spin} onChange={(event) => setSpin(event.target.checked)} />
+              Tự xoay
+            </label>
+          </Panel>
+        </div>
+
+        <Panel title="Mặt cắt địa hình" className="min-w-0" bodyClassName="p-4 space-y-4">
+          <div className="grid gap-4 sm:grid-cols-2 items-end">
+            <Segmented label="Hướng cắt" options={AXES} value={axis} onChange={(next) => { setAxis(next); setProbe(null); }} />
+            <Field label={`Vị trí đường cắt: ${position}% từ mép ${axis === 'ew' ? 'nam' : 'tây'}`}>
+              {(attributes) => (
+                <input
+                  {...attributes}
+                  type="range"
+                  min="1"
+                  max="99"
+                  value={position}
+                  onChange={(event) => { setPosition(Number(event.target.value)); setProbe(null); }}
+                  className="w-full h-10 accent-amber"
+                />
+              )}
+            </Field>
           </div>
-          <span className="text-xs text-[#94a3b8]">Hình vẽ SVG cố định</span>
-        </div>
-
-        {/* SVG Profile Chart */}
-        <div className="p-4 rounded-lg bg-[#060b18] border border-[#1e3a5f]/40">
-          <svg className="w-full h-32" viewBox="0 0 800 120" preserveAspectRatio="none">
-            <defs>
-              <linearGradient id="elevGrad" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="#00d4aa" stopOpacity="0.4" />
-                <stop offset="100%" stopColor="#00d4aa" stopOpacity="0.0" />
-              </linearGradient>
-            </defs>
-            {/* Grid lines */}
-            <line x1="0" y1="30" x2="800" y2="30" stroke="#1e3a5f" strokeDasharray="4 4" strokeWidth="0.8" />
-            <line x1="0" y1="60" x2="800" y2="60" stroke="#1e3a5f" strokeDasharray="4 4" strokeWidth="0.8" />
-            <line x1="0" y1="90" x2="800" y2="90" stroke="#1e3a5f" strokeDasharray="4 4" strokeWidth="0.8" />
-
-            {/* Profile area & line */}
-            <path
-              d="M 0 100 Q 120 40, 240 75 T 480 35 T 650 85 T 800 20 L 800 120 L 0 120 Z"
-              fill="url(#elevGrad)"
-            />
-            <path
-              d="M 0 100 Q 120 40, 240 75 T 480 35 T 650 85 T 800 20"
-              fill="none"
-              stroke="#00d4aa"
-              strokeWidth="2.5"
-            />
-          </svg>
-          <div className="flex justify-between text-[11px] text-[#94a3b8] mt-2">
-            <span>Điểm A (minh họa)</span>
-            <span>Đỉnh giữa (minh họa)</span>
-            <span>Điểm B (minh họa)</span>
-          </div>
-        </div>
+          {section.lines.length ? (
+            <SectionChart lines={section.lines} length={length} axis={axis} simulated={!own} probe={probe} onProbe={setProbe} />
+          ) : (
+            <p className="text-sm text-muted">Đường cắt không gặp bề mặt ở vị trí này.</p>
+          )}
+        </Panel>
       </div>
     </div>
   );

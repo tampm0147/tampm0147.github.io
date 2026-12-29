@@ -23,7 +23,7 @@ import {
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { Minus, Plus, RotateCcw, RotateCw, Undo } from 'lucide-react';
 import { IconButton } from '../ui.jsx';
-import { RAMP } from './ramp.js';
+import { RAMP } from '../../utils/ramp.js';
 import { boundsOf, niceStep, ticks } from '../../utils/terrain.js';
 
 const EXTENT = 60; // the longer side of every surface, in scene units

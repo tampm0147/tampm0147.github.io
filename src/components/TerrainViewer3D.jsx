@@ -2,10 +2,10 @@ import React, { useDeferredValue, useMemo, useState, useTransition } from 'react
 import { Download, FileUp, Undo2 } from 'lucide-react';
 import SectionChart from './terrain/SectionChart.jsx';
 import SurfaceCanvas from './terrain/SurfaceCanvas.jsx';
-import { RAMP_CSS } from './terrain/ramp.js';
 import { Button, Field, FileButton, Notice, PageHeader, Panel, Segmented } from './ui.jsx';
 import { downloadCsv } from '../utils/exports.js';
 import { readTextFile } from '../utils/files.js';
+import { RAMP_CSS } from '../utils/ramp.js';
 import {
   boundsOf, dropLongTriangles, exampleFile, GRID_SIZE, heightStats, longestSides, median, parseHeights, sectionThrough,
   simulatedSurface, surfaceFromPoints,
@@ -196,7 +196,7 @@ export default function TerrainViewer3D() {
                 <Button onClick={() => load(EXAMPLE, exampleFile())}>Thử với file mẫu</Button>
               )}
             </div>
-            <div role="status" className="space-y-3 empty:hidden">
+            <div aria-live="polite" className="space-y-3 empty:mb-0!">
               {reading && <p className="text-sm text-muted">Đang dựng bề mặt…</p>}
               {(fileError || error) && <Notice level="error">{fileError ?? error}</Notice>}
               {own && source.name === EXAMPLE && (

@@ -2,18 +2,11 @@ import Delaunator from 'delaunator';
 import { findTitle } from './columns.js';
 import { splitRow } from './csv.js';
 import { parseNumber } from './numbers.js';
+import { simulatedHeight } from './simulation.js';
 import { normalizeText } from './text.js';
 
 // A surface is { name, simulated, east, north, height, triangles }: three arrays with one entry
 // per point, and three point numbers per triangle.
-
-// The built-in terrain: a sum of waves without unit, not a place
-export function simulatedHeight(x, y) {
-  const ridges = Math.sin(x * 0.12) * Math.cos(y * 0.12) * 5;
-  const hills = Math.sin(x * 0.25 + 1.2) * Math.sin(-y * 0.25) * 2.5;
-  const dome = Math.cos(Math.hypot(x, y) * 0.15) * 4;
-  return (ridges + hills + dome + 6) * 0.8;
-}
 
 export const GRID_SIZE = 128;
 

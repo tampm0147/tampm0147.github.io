@@ -2,8 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   boundsOf, dropLongTriangles, exampleFile, GRID_SIZE, heightAt, heightStats, longestSides, median, niceStep, parseHeights,
-  sectionThrough, simulatedHeight, simulatedSurface, surfaceFromPoints, ticks,
+  sectionThrough, simulatedSurface, surfaceFromPoints, ticks,
 } from './terrain.js';
+import { simulatedHeight } from './simulation.js';
 
 const list = (parsed) => Array.from(parsed.height, (h, i) => [parsed.north[i], parsed.east[i], h]);
 const close = (actual, expected, tolerance = 1e-9) =>

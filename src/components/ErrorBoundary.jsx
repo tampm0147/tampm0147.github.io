@@ -27,17 +27,17 @@ export default class ErrorBoundary extends React.Component {
     const { error } = this.state;
     if (!error) return this.props.children;
     return (
-      <section role="alert" className="my-10 max-w-xl mx-auto p-6 rounded-lg bg-[#0a0f1a] border border-[#f5a623]/50 space-y-4">
+      <section role="alert" className="my-10 max-w-xl mx-auto p-6 rounded-lg bg-deep border border-amber/50 space-y-4">
         <h1 className="flex items-center gap-2 text-lg font-bold text-white">
-          <TriangleAlert className="w-5 h-5 text-[#f5a623]" aria-hidden="true" />
+          <TriangleAlert className="w-5 h-5 text-amber" aria-hidden="true" />
           Phần này chưa mở được
         </h1>
-        <p className="text-sm text-[#e8edf5] leading-relaxed">{explain(error)}</p>
-        <p className="text-xs font-mono text-[#94a3b8] break-words">{error.message}</p>
+        <p className="text-sm text-ink leading-relaxed">{explain(error)}</p>
+        <p className="text-xs font-mono text-muted break-words">{error.message}</p>
         <button
           type="button"
           onClick={() => window.location.reload()}
-          className="inline-flex items-center gap-2 px-4 py-2 rounded-md bg-[#00d4aa] text-[#060b18] text-sm font-bold"
+          className="inline-flex items-center gap-2 px-4 py-2 rounded-md bg-contour text-abyss text-sm font-bold"
         >
           <RefreshCw className="w-4 h-4" aria-hidden="true" />
           Tải lại trang

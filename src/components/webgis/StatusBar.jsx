@@ -10,7 +10,7 @@ export default function StatusBar({ frame, children }) {
   const [pointer, setPointer] = useState(null);
 
   useEffect(() => {
-    if (!map) return undefined;
+    if (!map || !window.matchMedia('(hover: hover)').matches) return undefined;
     let pending = 0;
     const move = ({ latlng }) => {
       cancelAnimationFrame(pending);

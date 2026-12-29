@@ -103,7 +103,7 @@ export function pointsFromGeoJson(data) {
     .flatMap(({ geometry, properties }, index) => {
       const names = Object.keys(properties ?? {});
       const value = (kind) => properties?.[names[findTitle(names, kind)]] ?? '';
-      const places = geometry.type === 'Point' ? [geometry.coordinates] : geometry.coordinates;
+      const places = [...geometriesOf(geometry)].flatMap(({ type, coordinates }) => [...positionsOf(coordinates, DEPTH[type])]);
       return places.map(([lon, lat], part) => ({
         code: String(value('code') || `Điểm ${index + 1}`) + (places.length > 1 ? `.${part + 1}` : ''),
         lat,

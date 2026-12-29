@@ -61,7 +61,7 @@ export default function WebGISMap({ frameSelection, onFrameChange, points, onPoi
   if (focus && focus.id !== seenFocus) {
     setSeenFocus(focus.id);
     setTool('pick');
-    zoomTo(focus.places);
+    setRequest({ id: `focus-${focus.id}`, places: focus.places });
     setPlace(focus.places.length === 1 ? { ...focus.places[0], source: 'exact' } : null);
   }
 
@@ -103,16 +103,16 @@ export default function WebGISMap({ frameSelection, onFrameChange, points, onPoi
     setNotice({ level: 'ok', text: `Đã lưu mốc ${code}. Đổi mã trong danh sách bên dưới.` });
   };
 
-  const useCoordinate = (lat, lon, source) => {
+  const takeCoordinate = (lat, lon, source) => {
     if (measuring) addVertex(lat, lon);
     else if (tool === 'add') saveAsPoint({ lat, lon });
     else setPlace({ lat, lon, source });
   };
 
-  const useMapCentre = () => {
+  const takeMapCentre = () => {
     const { center } = viewRef.current;
     const [lat, lon] = Array.isArray(center) ? center : [center.lat, center.lng];
-    useCoordinate(lat, lon, 'click');
+    takeCoordinate(lat, lon, 'click');
   };
 
   const selectPoint = ({ lat, lon }) => (measuring ? addVertex(lat, lon) : setPlace({ lat, lon, source: 'exact' }));
@@ -197,11 +197,11 @@ export default function WebGISMap({ frameSelection, onFrameChange, points, onPoi
         Đọc tọa độ song song WGS-84 và VN-2000, đo chiều dài và diện tích trên mặt phẳng VN-2000, nhập và xuất CSV, GeoJSON.
       </PageHeader>
 
-      <div ref={messagesRef} className="space-y-6 empty:hidden">
+      <div ref={messagesRef} aria-live="polite" className="space-y-6 empty:mb-0!">
         {notice && (
           <Notice
             level={notice.level}
-            live
+            live={notice.level === 'error'}
             action={<IconButton icon={X} label="Đóng thông báo" onClick={() => setNotice(null)} />}
           >
             {notice.text}
@@ -234,7 +234,7 @@ export default function WebGISMap({ frameSelection, onFrameChange, points, onPoi
               viewRef={viewRef}
               basemap={basemap}
               measuring={measuring}
-              onPick={({ lat, lng }) => useCoordinate(lat, lng, 'click')}
+              onPick={({ lat, lng }) => takeCoordinate(lat, lng, 'click')}
               onZoom={setZoom}
             >
               {layers.filter((layer) => layer.visible).map((layer) => (
@@ -248,7 +248,7 @@ export default function WebGISMap({ frameSelection, onFrameChange, points, onPoi
               <div className="absolute top-3 right-3 z-10 flex flex-col gap-2">
                 <IconButton variant="secondary" icon={Maximize} label="Xem tất cả mốc" onClick={() => zoomTo(points)} disabled={!points.length} />
                 <IconButton variant="secondary" icon={LocateFixed} label={locating ? 'Đang xác định vị trí' : 'Vị trí của tôi'} onClick={locate} disabled={locating} />
-                <IconButton variant="secondary" icon={Crosshair} label={measuring ? 'Thêm đỉnh tại tâm bản đồ' : tool === 'add' ? 'Thêm mốc tại tâm bản đồ' : 'Đọc tọa độ tại tâm bản đồ'} onClick={useMapCentre} />
+                <IconButton variant="secondary" icon={Crosshair} label={measuring ? 'Thêm đỉnh tại tâm bản đồ' : tool === 'add' ? 'Thêm mốc tại tâm bản đồ' : 'Đọc tọa độ tại tâm bản đồ'} onClick={takeMapCentre} />
               </div>
 
               <StatusBar frame={frame}>

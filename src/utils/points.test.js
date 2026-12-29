@@ -106,7 +106,7 @@ test('an exported file reads back as the same points', () => {
   ];
   const points = [
     { code: 'A1', lat: 10.801542, lon: 106.657821, h: 4.25, ktt: 105.75, note: 'cũ, "gãy"' },
-    { code: 'A2', lat: 10.776889, lon: 106.700806, h: null, ktt: 105.75, note: '' },
+    { code: '-2', lat: 10.776889, lon: 106.700806, h: null, ktt: 105.75, note: '=cũ' },
   ].map((p) => ({ ...p, ...wgs84ToVn2000(p.lat, p.lon, HCM.ktt) }));
 
   for (const decimalComma of [false, true]) {

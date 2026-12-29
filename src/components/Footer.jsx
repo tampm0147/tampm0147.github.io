@@ -5,11 +5,11 @@ import { buildHash } from '../utils/routes.js';
 
 export default function Footer({ onIntent }) {
   return (
-    <footer className="mt-20 border-t border-[#1e3a5f]/70 text-sm text-[#94a3b8] pb-[calc(3.5rem+env(safe-area-inset-bottom))] md:pb-0">
+    <footer className="mt-20 border-t border-line/70 text-sm text-muted pb-[calc(3.5rem+env(safe-area-inset-bottom))] md:pb-0">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 grid gap-8 md:grid-cols-[2fr_1fr_1fr]">
         <div className="space-y-3">
           <p className="flex items-center gap-2 font-bold text-white">
-            <SurveyMark className="w-5 h-5 text-[#00d4aa]" />
+            <SurveyMark className="w-5 h-5 text-contour" />
             {SITE_NAME}
           </p>
           <p className="max-w-sm leading-relaxed">
@@ -26,7 +26,7 @@ export default function Footer({ onIntent }) {
                 <a
                   href={buildHash(id)}
                   onPointerEnter={() => onIntent(id)}
-                  className="inline-block py-1 hover:text-[#00d4aa] transition-colors"
+                  className="inline-block py-1 hover:text-contour transition-colors"
                 >
                   {label}
                 </a>
@@ -41,7 +41,7 @@ export default function Footer({ onIntent }) {
             href="https://github.com/tampm0147/tampm0147.github.io"
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-block py-1 hover:text-[#00d4aa] transition-colors"
+            className="inline-block py-1 hover:text-contour transition-colors"
           >
             github.com/tampm0147
           </a>

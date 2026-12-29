@@ -82,7 +82,8 @@ export function parsePoints(text, { system = 'auto', swap = false } = {}) {
   const columns = columnsFor(titles, resolved);
   const rows = lines.map(({ line, raw }) => {
     const cells = splitPoint(raw, columns);
-    const at = (index) => (index >= 0 ? (cells[index] ?? '') : '');
+    // toCsv() puts an apostrophe before texts that a spreadsheet would run as a formula
+    const at = (index) => (index >= 0 ? (cells[index] ?? '').replace(/^'(?=[=+\-@])/, '') : '');
     const [a, b] = swap ? [columns.second, columns.first] : [columns.first, columns.second];
     const row = {
       line,

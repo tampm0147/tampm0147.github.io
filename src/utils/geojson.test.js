@@ -78,6 +78,8 @@ test('points of other programs get a code', () => {
     { type: 'Feature', properties: null, geometry: { type: 'MultiPoint', coordinates: [[106.7, 10.8], [106.8, 10.9]] } },
   ] };
   assert.deepEqual(pointsFromGeoJson(file).map((p) => [p.code, p.h]), [['GCP-7', 12.5], ['Điểm 2.1', null], ['Điểm 2.2', null]]);
+  const nested = { type: 'GeometryCollection', geometries: [{ type: 'Point', coordinates: [106.7, 10.8] }, { type: 'Point', coordinates: [106.8, 10.9] }] };
+  assert.deepEqual(pointsFromGeoJson(nested).map((p) => [p.code, p.lat]), [['Điểm 1.1', 10.8], ['Điểm 1.2', 10.9]]);
 });
 
 test('measurements become a line or a counterclockwise polygon', () => {

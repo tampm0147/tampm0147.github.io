@@ -14,8 +14,8 @@ const includes = (results, id) => results.some(({ course }) => course.id === id)
 
 // A few words around the hit, which stands in <mark>
 function Excerpt({ text, start, end }) {
-  const from = start > 60 ? text.indexOf(' ', start - 50) + 1 : 0;
-  const to = end + 70 < text.length ? text.lastIndexOf(' ', end + 70) : text.length;
+  const from = start > 60 ? Math.min(start, text.indexOf(' ', start - 50) + 1) : 0;
+  const to = end + 70 < text.length ? Math.max(end, text.lastIndexOf(' ', end + 70)) : text.length;
   return (
     <span className="block mt-2 text-sm text-ink">
       {from > 0 && '… '}
@@ -80,7 +80,7 @@ export default function Curriculum({ courseId, onNavigate }) {
 
   const searching = filter.query.trim() !== '';
   const groups = searching
-    ? [{ key: 'ket-qua', items: results }]
+    ? [{ key: 'ket-qua', title: 'Kết quả tìm kiếm', items: results }].filter(({ items }) => items.length)
     : SEMESTERS.map((semester) => ({
         key: semester,
         title: `Học kỳ ${semester}`,
@@ -133,8 +133,8 @@ export default function Curriculum({ courseId, onNavigate }) {
       )}
 
       {groups.map(({ key, title, items }) => (
-        <section key={key} aria-label={title ?? 'Kết quả tìm kiếm'} className="space-y-3">
-          {title && <h2 className="text-lg font-semibold text-white">{title}</h2>}
+        <section key={key} aria-label={title} className="space-y-3">
+          <h2 className="text-lg font-semibold text-white">{title}</h2>
           {/* "dense" lets the cards after an open one fill its row, so the detail spans the line below */}
           <div className="grid grid-flow-dense gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {items.map(({ course: item, excerpt }) => {

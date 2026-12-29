@@ -47,9 +47,9 @@ export default function App() {
   useEffect(() => {
     if (shownTab.current === tab) return;
     shownTab.current = tab;
-    window.scrollTo({ top: 0, behavior: 'instant' });
+    if (!courseId) window.scrollTo({ top: 0, behavior: 'instant' }); // an open course scrolls to itself
     mainRef.current?.focus({ preventScroll: true }); // keyboard and screen reader users start in the new section
-  }, [tab]);
+  }, [tab, courseId]);
 
   const showOnMap = (places) => {
     setFocus((last) => ({ id: (last?.id ?? 0) + 1, places }));
@@ -62,7 +62,7 @@ export default function App() {
 
   const frameProps = { frameSelection, onFrameChange: setFrameSelection };
   const views = {
-    showcase: <Showcase onNavigate={navigate} />,
+    showcase: <Showcase />,
     curriculum: <Curriculum courseId={courseId} onNavigate={navigate} />,
     webgis: <WebGISMap {...frameProps} points={points} onPointsChange={setPoints} focus={focus} />,
     vn2000: <VN2000Engine {...frameProps} onShowOnMap={(place) => showOnMap([place])} onSendPoints={sendPoints} />,

@@ -141,6 +141,18 @@
   }
 }
 
+/* The contours of the first page are drawn once, from the valleys up */
+.contour-line {
+  stroke-dasharray: 1;
+  animation: contour-draw 1.1s ease-out both;
+  animation-delay: calc(var(--order) * 28ms);
+}
+
+@keyframes contour-draw {
+  from { stroke-dashoffset: 1; }
+  to { stroke-dashoffset: 0; }
+}
+
 @keyframes loading-sweep {
   from { background-position: -40% 0; }
   to { background-position: 140% 0; }
@@ -214,6 +226,7 @@
   ::before,
   ::after {
     animation-duration: 0.01ms !important;
+    animation-delay: 0s !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }

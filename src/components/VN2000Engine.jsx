@@ -18,7 +18,7 @@ const DIRECTIONS = [
 
 const EXAMPLES = {
   vn2000: 'Moc01, 1195420.500, 605120.300, 4.25\nMoc02, 1195600.250, 605300.800, 4.61\nMoc03, 1195850.120, 605050.450, 3.98',
-  wgs84: 'Moc01, 10.80832510, 106.71313040\nMoc02, 10.80994470, 106.71478800\nMoc03, 10.81221380, 106.71250550',
+  wgs84: 'Moc01, 10.80830601, 106.71309668, 4.25\nMoc02, 10.80992582, 106.71475235, 4.61\nMoc03, 10.81219182, 106.71247035, 3.98',
 };
 
 // Which decimals belong to which system
@@ -61,7 +61,7 @@ function SinglePoint({ system, frame, input, onInput, onShowOnMap }) {
   const complete = values.first !== null && values.second !== null;
   const result = complete ? convertPoint(values, system, frame) : null;
   const usable = result && result.status !== 'error';
-  const examples = system === 'vn2000' ? ['1195420.500', '605120.300'] : ['10.80832510', '106.71313040'];
+  const examples = system === 'vn2000' ? ['1195420.500', '605120.300'] : ['10.80830601', '106.71309668'];
   const output =
     usable &&
     (system === 'vn2000'
@@ -134,7 +134,8 @@ const STATUS = {
 const MAX_ROWS = 200;
 
 function PointList({ system, frame, onSendPoints }) {
-  const [text, setText] = useState(EXAMPLES.vn2000);
+  const [ownText, setOwnText] = useState(null); // null: the example, which follows the direction
+  const text = ownText ?? EXAMPLES[system];
   const [swap, setSwap] = useState(false);
   const [onlyProblems, setOnlyProblems] = useState(false);
   const [fileError, setFileError] = useState(null);
@@ -149,7 +150,7 @@ function PointList({ system, frame, onSendPoints }) {
   const visible = onlyProblems && problems ? rows.filter((row) => row.status !== 'ok') : rows;
 
   const replaceText = (value) => {
-    setText(value);
+    setOwnText(value);
     setSwap(false);
     setFileError(null);
   };
@@ -186,7 +187,7 @@ function PointList({ system, frame, onSendPoints }) {
 
       <div className="flex flex-wrap gap-2">
         <FileButton accept=".csv,.txt,.xyz,.asc,text/csv,text/plain" icon={FileUp} onFile={openFile}>Chọn file CSV, TXT</FileButton>
-        <Button variant="quiet" onClick={() => replaceText(EXAMPLES[system])}>Dùng ví dụ</Button>
+        <Button variant="quiet" onClick={() => replaceText(null)}>Dùng ví dụ</Button>
         <Button variant="quiet" onClick={() => replaceText('')} disabled={!text}>Xóa hết</Button>
       </div>
 
@@ -205,7 +206,7 @@ function PointList({ system, frame, onSendPoints }) {
         <>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <p role="status" className="text-sm">
-              {text === EXAMPLES[system] && <span className="text-muted">Dữ liệu ví dụ, hãy thay bằng danh sách của bạn. </span>}
+              {ownText === null && <span className="text-muted">Dữ liệu ví dụ, hãy thay bằng danh sách của bạn. </span>}
               {count.total} dòng: <span className="text-contour">{count.ok} hợp lệ</span>
               {count.warn > 0 && <>, <span className="text-amber">{count.warn} cần lưu ý</span></>}
               {count.error > 0 && <>, <span className="text-danger">{count.error} lỗi</span></>}

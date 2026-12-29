@@ -130,16 +130,19 @@ function SinglePoint({ system, frame, input, onInput, onShowOnMap }) {
 
 const MAX_ROWS = 200;
 
-function PointList({ system, frame, onSendPoints }) {
+function PointList({ system: chosenSystem, frame, onSendPoints }) {
   const [ownText, setOwnText] = useState(null); // null: the example, which follows the direction
-  const text = ownText ?? EXAMPLES[system];
+  const text = ownText ?? EXAMPLES[chosenSystem];
   const [swap, setSwap] = useState(false);
   const [onlyProblems, setOnlyProblems] = useState(false);
   const [fileError, setFileError] = useState(null);
 
-  // Typing stays smooth while a long list is converted
-  const deferredText = useDeferredValue(text);
-  const parsed = useMemo(() => parsePoints(deferredText, { system, swap }), [deferredText, system, swap]);
+  // Typing stays smooth while a long list is converted. Text and direction are deferred as one:
+  // apart, the old text would flash up as errors after each change of direction.
+  const request = useMemo(() => ({ text, system: chosenSystem, swap }), [text, chosenSystem, swap]);
+  const deferred = useDeferredValue(request);
+  const { system } = deferred;
+  const parsed = useMemo(() => parsePoints(deferred.text, deferred), [deferred]);
   const rows = useMemo(() => convertRows(parsed, frame), [parsed, frame.ktt, frame.zone]);
   const count = summarize(rows);
   const problems = count.warn + count.error;
@@ -168,7 +171,7 @@ function PointList({ system, frame, onSendPoints }) {
     <Panel title="Danh sách điểm" bodyClassName="p-4 space-y-4">
       <Field
         label="Dán danh sách, mỗi dòng một điểm"
-        hint={`Thứ tự: mã điểm, ${SYSTEMS[system].first}, ${SYSTEMS[system].second}, có thể thêm H và ghi chú. Ngăn cách bằng dấu phẩy, chấm phẩy, tab hoặc khoảng trắng. H giữ nguyên, không đổi hệ độ cao.`}
+        hint={`Thứ tự: mã điểm, ${SYSTEMS[chosenSystem].first}, ${SYSTEMS[chosenSystem].second}, có thể thêm H và ghi chú. Ngăn cách bằng dấu phẩy, chấm phẩy, tab hoặc khoảng trắng. H giữ nguyên, không đổi hệ độ cao.`}
       >
         {(attributes) => (
           <textarea

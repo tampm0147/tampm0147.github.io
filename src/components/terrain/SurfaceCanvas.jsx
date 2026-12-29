@@ -168,7 +168,7 @@ export default function SurfaceCanvas({ surface, triangles, mode, exaggeration, 
       if (!clientWidth || !clientHeight) return;
       camera.aspect = clientWidth / clientHeight;
       // Keeps the whole model in view on tall, narrow screens
-      camera.fov = camera.aspect < 1.2 ? Math.min(72, 48 / camera.aspect) : 40;
+      camera.fov = camera.aspect < 1.35 ? Math.min(80, 54 / camera.aspect) : 40;
       camera.updateProjectionMatrix();
       renderer.setSize(clientWidth, clientHeight, false);
       redraw();

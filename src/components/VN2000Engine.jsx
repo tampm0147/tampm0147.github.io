@@ -2,7 +2,9 @@ import React, { useDeferredValue, useMemo, useState } from 'react';
 import { FileUp, MapPin, MapPinned } from 'lucide-react';
 import ExportButtons from './ExportButtons.jsx';
 import FramePicker from './FramePicker.jsx';
-import { Button, CopyButton, Field, FileButton, Notice, PageHeader, Panel, Segmented, TableScroll } from './ui.jsx';
+import {
+  Button, CodeCell, CopyButton, Field, FileButton, Notice, PageHeader, Panel, RowStatus, Segmented, TableScroll,
+} from './ui.jsx';
 import { resolveFrame } from '../data/vn2000.js';
 import { downloadCsv, downloadGeoJson, pointsToCsv } from '../utils/exports.js';
 import { readTextFile } from '../utils/files.js';
@@ -126,11 +128,6 @@ function SinglePoint({ system, frame, input, onInput, onShowOnMap }) {
   );
 }
 
-const STATUS = {
-  ok: { label: 'Hợp lệ', style: 'text-contour' },
-  warn: { label: 'Lưu ý', style: 'text-amber' },
-  error: { label: 'Lỗi', style: 'text-danger' },
-};
 const MAX_ROWS = 200;
 
 function PointList({ system, frame, onSendPoints }) {
@@ -229,27 +226,21 @@ function PointList({ system, frame, onSendPoints }) {
                   <th className="number">{SYSTEMS[system].second}</th>
                   <th className="number">{SYSTEMS[other].first}</th>
                   <th className="number">{SYSTEMS[other].second}</th>
-                  <th>Kiểm tra</th>
+                  <th className="hidden md:table-cell">Kiểm tra</th>
                 </tr>
               </thead>
               <tbody>
-                {visible.slice(0, MAX_ROWS).map((row) => {
-                  const { label, style } = STATUS[row.status];
-                  return (
-                    <tr key={row.line}>
-                      <td className="number text-muted">{row.line}</td>
-                      <td className="font-mono max-w-48 truncate" title={row.code}>{row.code}</td>
-                      <td className="number">{cell(row[inFirst], show(system))}</td>
-                      <td className="number">{cell(row[inSecond], show(system))}</td>
-                      <td className={`number ${other === 'wgs84' ? 'text-wgs' : 'text-contour'}`}>{row.status !== 'error' && cell(row[outFirst], show(other))}</td>
-                      <td className={`number ${other === 'wgs84' ? 'text-wgs' : 'text-contour'}`}>{row.status !== 'error' && cell(row[outSecond], show(other))}</td>
-                      <td className="min-w-56">
-                        <span className={`font-medium ${style}`}>{label}</span>
-                        {row.message && <span className="text-muted">. {row.message}</span>}
-                      </td>
-                    </tr>
-                  );
-                })}
+                {visible.slice(0, MAX_ROWS).map((row) => (
+                  <tr key={row.line}>
+                    <td className="number text-muted">{row.line}</td>
+                    <CodeCell row={row} />
+                    <td className="number">{cell(row[inFirst], show(system))}</td>
+                    <td className="number">{cell(row[inSecond], show(system))}</td>
+                    <td className={`number ${other === 'wgs84' ? 'text-wgs' : 'text-contour'}`}>{row.status !== 'error' && cell(row[outFirst], show(other))}</td>
+                    <td className={`number ${other === 'wgs84' ? 'text-wgs' : 'text-contour'}`}>{row.status !== 'error' && cell(row[outSecond], show(other))}</td>
+                    <td className="hidden md:table-cell min-w-56"><RowStatus {...row} /></td>
+                  </tr>
+                ))}
               </tbody>
             </table>
           </TableScroll>

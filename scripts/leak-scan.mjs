@@ -19,13 +19,15 @@ const RULES = [
   // Minified libraries are full of ten-digit constants, so numbers are only checked in our own files
   { id: 'student-or-phone-number', pattern: /(?<![\w.])(?:\+84\d{9}|\d{10})(?![\w.])/, sourceOnly: true },
   { id: 'drive-path', pattern: /\b[A-Z]:\/(?!\/)[\w.-]/, sourceOnly: true },
+  // The course list names them for its tests; vite.config.js takes them out of the build
+  { id: 'archive-folder', pattern: /\b\d\d_Hoc_Ky_\d/, builtOnly: true },
 ];
 
 // Checksums, not text anyone wrote
 const SKIPPED_FILES = new Set(['package-lock.json']);
 
 export function findLeaks(text, { source = true } = {}) {
-  const rules = RULES.filter((rule) => source || !rule.sourceOnly);
+  const rules = RULES.filter((rule) => (source ? !rule.builtOnly : !rule.sourceOnly));
   return text.split('\n').flatMap((line, index) =>
     rules.filter(({ pattern }) => pattern.test(line)).map(({ id }) => ({ line: index + 1, rule: id }))
   );

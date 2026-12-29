@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { ArrowLeftRight, MapPinPlus, X } from 'lucide-react';
-import { Button, Notice, Panel, Segmented, TableScroll } from '../ui.jsx';
+import { Button, CodeCell, Notice, Panel, RowStatus, Segmented, TableScroll } from '../ui.jsx';
 import { formatDegrees, formatMetres } from '../../utils/format.js';
 import { metresToDegrees } from '../../utils/geojson.js';
 import { convertRows, parsePoints, summarize, SWAP_HINT, SYSTEMS } from '../../utils/points.js';
@@ -48,17 +48,17 @@ function PointFileReview({ file, frame, onAdd, onCancel }) {
                 <th>Mã điểm</th>
                 <th className="number">{SYSTEMS[system].first}</th>
                 <th className="number">{SYSTEMS[system].second}</th>
-                <th>Kiểm tra</th>
+                <th className="hidden md:table-cell">Kiểm tra</th>
               </tr>
             </thead>
             <tbody>
               {(problems.length ? problems : rows).slice(0, PREVIEW).map((row) => (
                 <tr key={row.line}>
                   <td className="number text-muted">{row.line}</td>
-                  <td className="font-mono max-w-40 truncate">{row.code}</td>
+                  <CodeCell row={row} />
                   <td className="number">{row.first === null ? '' : format(row.first)}</td>
                   <td className="number">{row.second === null ? '' : format(row.second)}</td>
-                  <td className={`min-w-56 ${{ ok: 'text-contour', warn: 'text-amber', error: 'text-danger' }[row.status]}`}>{row.message || 'Hợp lệ'}</td>
+                  <td className="hidden md:table-cell min-w-56"><RowStatus {...row} /></td>
                 </tr>
               ))}
             </tbody>

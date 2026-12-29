@@ -167,6 +167,38 @@ export function Notice({ level = 'info', live = false, action, className = '', c
   );
 }
 
+const STATUS = {
+  ok: { label: 'Hợp lệ', style: 'text-contour' },
+  warn: { label: 'Lưu ý', style: 'text-amber' },
+  error: { label: 'Lỗi', style: 'text-danger' },
+};
+
+// Outcome of one line of a list, with the reason when something is wrong
+export function RowStatus({ status, message }) {
+  const { label, style } = STATUS[status];
+  return (
+    <>
+      <span className={`font-medium ${style}`}>{label}</span>
+      {message && <span className="text-muted">. {message}</span>}
+    </>
+  );
+}
+
+// Code of a point. On phones the reason of a problem stands below it: in a column of its own it
+// would be out of sight.
+export function CodeCell({ row }) {
+  return (
+    <td className="min-w-36 max-w-56">
+      <span className="block font-mono truncate" title={row.code}>{row.code}</span>
+      {row.status !== 'ok' && (
+        <span className="md:hidden block mt-0.5 text-xs whitespace-normal">
+          <RowStatus {...row} />
+        </span>
+      )}
+    </td>
+  );
+}
+
 // Wide tables scroll inside their own box, which the keyboard can reach. "relative" keeps
 // visually hidden labels inside the box; without it they widen the page.
 export function TableScroll({ label, children }) {

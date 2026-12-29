@@ -42,6 +42,12 @@ test('ten-digit constants are ignored in built files only', () => {
   assert.deepEqual(rulesOf(constant), ['student-or-phone-number']);
 });
 
+test('archive folders may be named in the sources but not in the build', () => {
+  const text = "sourceFolder:'04_Hoc_Ky_4/Co_so_do_anh'";
+  assert.deepEqual(rulesOf(text), []);
+  assert.deepEqual(rulesOf(text, { source: false }), ['archive-folder']);
+});
+
 test('no file of this repository leaks private data', () => {
   const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
   const files = trackedFiles(root);

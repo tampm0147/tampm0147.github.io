@@ -1,11 +1,13 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Satellite, ArrowRightLeft, Copy, Check, MapPin, Download, RefreshCw, Layers, Compass, HelpCircle } from 'lucide-react';
 import { VN2000_PROVINCES, vn2000ToWgs84, wgs84ToVn2000 } from '../data/vn2000.js';
 
 export default function VN2000Engine({ onLocateOnMap }) {
   const [direction, setDirection] = useState('vn2wgs'); // 'vn2wgs' | 'wgs2vn'
   const [selectedProvince, setSelectedProvince] = useState(VN2000_PROVINCES[0]); // HCM default
-  const [zone, setZone] = useState(3); // 3 or 6
+  const [zone6Ktt, setZone6Ktt] = useState(null); // central meridian of a 6° zone; null = 3° zone of the province
+  const zone = zone6Ktt ? 6 : 3;
+  const ktt = zone6Ktt ?? selectedProvince.ktt;
   const [searchFilter, setSearchFilter] = useState('');
 
   // Single Input state
@@ -24,17 +26,22 @@ Moc02, 1195600.250, 605300.800
 Moc03, 1195850.120, 605050.450`);
   const [batchResults, setBatchResults] = useState([]);
 
+  // Rows computed with other settings must not stay on screen or reach the CSV
+  useEffect(() => {
+    setBatchResults([]);
+  }, [direction, ktt, zone]);
+
   // Calculate single
   const singleResult = (() => {
     if (direction === 'vn2wgs') {
-      const res = vn2000ToWgs84(vnX, vnY, selectedProvince.ktt, zone);
+      const res = vn2000ToWgs84(vnX, vnY, ktt, zone);
       return {
         ...res,
         dmsLat: toDMS(res.lat, 'lat'),
         dmsLon: toDMS(res.lon, 'lon'),
       };
     } else {
-      const res = wgs84ToVn2000(wgsLat, wgsLon, selectedProvince.ktt, zone);
+      const res = wgs84ToVn2000(wgsLat, wgsLon, ktt, zone);
       return res;
     }
   })();
@@ -69,10 +76,10 @@ Moc03, 1195850.120, 605050.450`);
         const val2 = parseFloat(parts[2]);
 
         if (direction === 'vn2wgs') {
-          const res = vn2000ToWgs84(val1, val2, selectedProvince.ktt, zone);
+          const res = vn2000ToWgs84(val1, val2, ktt, zone);
           results.push({ id, inX: val1, inY: val2, outLat: res.lat, outLon: res.lon, valid: res.isValid });
         } else {
-          const res = wgs84ToVn2000(val1, val2, selectedProvince.ktt, zone);
+          const res = wgs84ToVn2000(val1, val2, ktt, zone);
           results.push({ id, inLat: val1, inLon: val2, outX: res.x, outY: res.y, valid: res.isValid });
         }
       }
@@ -118,9 +125,10 @@ Moc03, 1195850.120, 605050.450`);
         <h2 className="text-3xl font-extrabold text-white">
           Chuyển đổi Hệ Tọa độ VN-2000 ↔ WGS-84
         </h2>
-        <p className="text-sm text-[#94a3b8] mt-2 max-w-3xl">
-          Công cụ tính toán chuyển đổi chính xác tọa độ trắc địa Việt Nam (VN-2000) và hệ tọa độ quốc tế (WGS-84).
-          Tích hợp sẵn kinh tuyến trục (KTT) 63 tỉnh thành phố với 7 tham số dịch chuyển chuẩn xác của Cục Đo đạc, Bản đồ và Thông tin địa lý Việt Nam.
+          <p className="text-sm text-[#94a3b8] mt-2 max-w-3xl">
+          Công cụ chuyển đổi tọa độ VN-2000 (X Bắc, Y Đông) và WGS-84.
+          Dùng KTT 63 tỉnh theo địa giới trước 01/7/2025, múi 3° (k=0.9999) hoặc múi 6° (k=0.9996).
+          Phép chiếu Transverse Mercator trên ellipsoid WGS-84; kết quả làm tròn theo engine trong mã nguồn.
         </p>
       </div>
 
@@ -169,32 +177,30 @@ Moc03, 1195850.120, 605050.450`);
               </span>
             </div>
             <div className="grid grid-cols-2 gap-2">
-              <button
-                onClick={() => setZone(3)}
-                className={`py-2 px-3 rounded-lg text-xs font-mono border transition-all ${
-                  zone === 3
-                    ? 'bg-[#111827] border-[#00d4aa] text-[#00d4aa] font-bold'
-                    : 'bg-[#111827]/40 border-[#1e3a5f] text-[#94a3b8] hover:text-white'
-                }`}
-              >
-                Múi 3° (Thực địa/Địa chính)
-              </button>
-              <button
-                onClick={() => setZone(6)}
-                className={`py-2 px-3 rounded-lg text-xs font-mono border transition-all ${
-                  zone === 6
-                    ? 'bg-[#111827] border-[#00d4aa] text-[#00d4aa] font-bold'
-                    : 'bg-[#111827]/40 border-[#1e3a5f] text-[#94a3b8] hover:text-white'
-                }`}
-              >
-                Múi 6° (Quốc gia 1:50k)
-              </button>
+              {[
+                [null, 'Múi 3° (Thực địa/Địa chính)'],
+                [105, 'Múi 6° số 48 (KTT 105°)'],
+                [111, 'Múi 6° số 49 (KTT 111°)'],
+                [117, 'Múi 6° số 50 (KTT 117°)'],
+              ].map(([value, label]) => (
+                <button
+                  key={label}
+                  onClick={() => setZone6Ktt(value)}
+                  className={`py-2 px-3 rounded-lg text-xs font-mono border transition-all ${
+                    zone6Ktt === value
+                      ? 'bg-[#111827] border-[#00d4aa] text-[#00d4aa] font-bold'
+                      : 'bg-[#111827]/40 border-[#1e3a5f] text-[#94a3b8] hover:text-white'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
             </div>
           </div>
 
           {/* Province Central Meridian */}
           <div className="space-y-2">
-            <label className="text-xs font-mono text-[#94a3b8]">Kinh tuyến trục tỉnh thành:</label>
+            <label className="text-xs font-mono text-[#94a3b8]">Kinh tuyến trục tỉnh thành (chỉ dùng cho múi 3°):</label>
             <input
               type="text"
               placeholder="Tìm kiếm tỉnh thành..."
@@ -221,10 +227,11 @@ Moc03, 1195850.120, 605050.450`);
           </div>
 
           <div className="p-3 rounded-lg bg-[#111827] border border-[#1e3a5f]/60 text-[11px] text-[#94a3b8] font-mono leading-relaxed">
-            <div className="text-white font-bold mb-1">KTT Hiện tại: {selectedProvince.name}</div>
-            <div>• Kinh độ gốc L0: {selectedProvince.ktt}° ({selectedProvince.kttStr})</div>
+            <div className="text-white font-bold mb-1">KTT Hiện tại: {zone === 3 ? selectedProvince.name : 'Múi 6°'}</div>
+            <div>• Kinh độ gốc L0: {ktt}° {zone === 3 && `(${selectedProvince.kttStr})`}</div>
             <div>• Độ lệch trục X0: 500,000 m</div>
-            <div>• Elip quy chiếu: WGS-84 / VN-2000</div>
+            <div>• Elip tính toán: WGS-84</div>
+            <div>• Hệ số chiếu: {zone === 3 ? '0.9999' : '0.9996'}</div>
           </div>
         </div>
 
@@ -296,9 +303,15 @@ Moc03, 1195850.120, 605050.450`);
           {/* Results Display Card */}
           <div className="p-6 rounded-xl bg-gradient-to-br from-[#111827] to-[#0a0f1a] border border-[#00d4aa]/40 shadow-xl space-y-4">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-mono font-bold text-[#00d4aa] flex items-center space-x-1.5">
-                <span className="w-2 h-2 rounded-full bg-[#00d4aa] animate-ping" />
-                <span>KẾT QUẢ CHUYỂN ĐỔI CHUẨN XÁC</span>
+              <span
+                className={`text-xs font-mono font-bold flex items-center space-x-1.5 ${
+                  singleResult.isValid ? 'text-[#00d4aa]' : 'text-[#ef4444]'
+                }`}
+              >
+                <span className="w-2 h-2 rounded-full bg-current animate-ping" />
+                <span>
+                  {singleResult.isValid ? 'KẾT QUẢ CHUYỂN ĐỔI' : 'KIỂM TRA LẠI TỌA ĐỘ NHẬP VÀ KINH TUYẾN TRỤC'}
+                </span>
               </span>
               {copied && <span className="text-xs font-mono text-[#00d4aa]">Đã sao chép!</span>}
             </div>
@@ -351,7 +364,8 @@ Moc03, 1195850.120, 605050.450`);
                   const lon = direction === 'vn2wgs' ? singleResult.lon : parseFloat(wgsLon);
                   if (onLocateOnMap) onLocateOnMap({ lat, lon });
                 }}
-                className="flex items-center space-x-1.5 px-3 py-1.5 rounded-lg bg-[#00d4aa] text-[#060b18] font-bold text-xs font-mono hover:bg-[#00d4aa]/90 transition-all shadow-md shadow-[#00d4aa]/20"
+                disabled={!singleResult.isValid}
+                className="flex items-center space-x-1.5 px-3 py-1.5 rounded-lg bg-[#00d4aa] text-[#060b18] font-bold text-xs font-mono hover:bg-[#00d4aa]/90 transition-all shadow-md shadow-[#00d4aa]/20 disabled:opacity-60 disabled:cursor-not-allowed"
               >
                 <MapPin className="w-3.5 h-3.5" />
                 <span>Xem vị trí trên Bản đồ WebGIS</span>
@@ -427,8 +441,12 @@ Moc03, 1195850.120, 605050.450`);
                       {direction === 'vn2wgs' ? r.outLon : r.outY?.toLocaleString()}
                     </td>
                     <td className="py-2 px-3">
-                      <span className="px-2 py-0.5 rounded bg-[#00d4aa]/15 text-[#00d4aa] text-[10px] font-bold">
-                        HỢP LỆ
+                      <span
+                        className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                          r.valid ? 'bg-[#00d4aa]/15 text-[#00d4aa]' : 'bg-[#ef4444]/15 text-[#ef4444]'
+                        }`}
+                      >
+                        {r.valid ? 'HỢP LỆ' : 'KIỂM TRA LẠI'}
                       </span>
                     </td>
                   </tr>

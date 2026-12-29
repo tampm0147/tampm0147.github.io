@@ -1,15 +1,15 @@
 import React, { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
 import { Ruler, Square, Trash2, Download, Upload, MapPin, Eye, Layers, Crosshair, AlertTriangle, LocateFixed, Maximize2 } from 'lucide-react';
-import { VN2000_PROVINCES, wgs84ToVn2000 } from '../data/vn2000.js';
+import { VN2000_PROVINCES, vn2000Measure, wgs84ToVn2000 } from '../data/vn2000.js';
 import { loadGoogleMapsAPI } from '../utils/googleMapsLoader.js';
 import GoogleMutant from 'leaflet.gridlayer.googlemutant/src/Leaflet.GoogleMutant.mjs';
 
-// Pre-configured HCMUNRE & Geodetic points
+// Sample points for the demo table. These are not field survey observations.
 const INITIAL_POINTS = [
-  { id: 'MOC_HCMUNRE_01', name: 'Mốc khống chế CS HCMUNRE', lat: 10.801542, lon: 106.657821, h: 4.25, type: 'GCP' },
-  { id: 'CORS_HCM_01', name: 'Trạm định vị vệ tinh CORS HCM01', lat: 10.776889, lon: 106.700806, h: 12.80, type: 'CORS' },
-  { id: 'DC_Q1_104', name: 'Mốc địa chính Q.1 #104', lat: 10.782500, lon: 106.698000, h: 5.10, type: 'Cadastral' },
+  { id: 'MOC_HCMUNRE_01', name: 'Mốc mẫu CS HCMUNRE', lat: 10.801542, lon: 106.657821, h: 4.25, type: 'Mẫu' },
+  { id: 'CORS_HCM_01', name: 'Điểm mẫu khu vực Q.1', lat: 10.776889, lon: 106.700806, h: 12.80, type: 'Mẫu' },
+  { id: 'DC_Q1_104', name: 'Điểm mẫu Q.1 #104', lat: 10.782500, lon: 106.698000, h: 5.10, type: 'Mẫu' },
 ];
 
 const GOOGLE_BASEMAPS = {
@@ -56,7 +56,7 @@ export default function WebGISMap({ selectedCoordinate }) {
 
   // Basemaps dictionary
   const basemapTiles = {
-    dark: 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',
+    dark: 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', // recoloured by .dark-tiles
     satellite: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
     osm: 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
   };
@@ -76,36 +76,25 @@ export default function WebGISMap({ selectedCoordinate }) {
 
     L.control.zoom({ position: 'bottomright' }).addTo(map);
 
-    const tile = L.tileLayer(basemapTiles[basemap], {
-      attribution: '&copy; CartoDB, Esri, OSM, tampm0147',
-      maxZoom: 19,
-    }).addTo(map);
-
     const markersGroup = L.layerGroup().addTo(map);
     const measurementGroup = L.layerGroup().addTo(map);
 
     layersRef.current = {
-      tileLayer: tile,
+      tileLayer: null, // added by the basemap effect below
       markersGroup,
       measurementGroup,
     };
 
     mapInstanceRef.current = map;
 
-    // Click handler on map
+    // Registered once, so it must not read state: everything that depends on the province is derived later
     map.on('click', (e) => {
       const { lat, lng } = e.latlng;
-      const vn2000 = wgs84ToVn2000(lat, lng, selectedProvince.ktt, 3);
-      setClickedCoord({
-        lat: Number(lat.toFixed(6)),
-        lon: Number(lng.toFixed(6)),
-        vnX: vn2000.x,
-        vnY: vn2000.y,
-      });
+      setClickedCoord({ lat: Number(lat.toFixed(6)), lon: Number(lng.toFixed(6)) });
 
       // Handle measurements
       if (measureModeRef.current) {
-        handleMeasureClick([lat, lng]);
+        setMeasurePoints((prev) => [...prev, [lat, lng]]);
       }
     });
 
@@ -156,7 +145,8 @@ export default function WebGISMap({ selectedCoordinate }) {
     } else {
       // Standard tile basemap
       const newTile = L.tileLayer(basemapTiles[basemap], {
-        attribution: '&copy; CartoDB, Esri, OSM, tampm0147',
+        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>, Esri, tampm0147',
+        className: basemap === 'dark' ? 'dark-tiles' : '',
         maxZoom: 19,
       }).addTo(mapInstanceRef.current);
       layersRef.current.tileLayer = newTile;
@@ -239,13 +229,7 @@ export default function WebGISMap({ selectedCoordinate }) {
         .openPopup();
 
       // Update coordinate display
-      const vn2000 = wgs84ToVn2000(lat, lng, selectedProvince.ktt, 3);
-      setClickedCoord({
-        lat: Number(lat.toFixed(6)),
-        lon: Number(lng.toFixed(6)),
-        vnX: vn2000.x,
-        vnY: vn2000.y,
-      });
+      setClickedCoord({ lat: Number(lat.toFixed(6)), lon: Number(lng.toFixed(6)) });
     });
 
     mapInstanceRef.current.once('locationerror', () => {
@@ -307,88 +291,51 @@ export default function WebGISMap({ selectedCoordinate }) {
           <p><strong>VN-2000 X:</strong> ${vn.x.toLocaleString()} m</p>
           <p><strong>VN-2000 Y:</strong> ${vn.y.toLocaleString()} m</p>
           <p><strong>Cao độ H:</strong> ${pt.h} m</p>
-          <p><strong>Loại mốc:</strong> ${pt.type}</p>
+          <p><strong>Loại:</strong> ${pt.type} (dữ liệu mẫu)</p>
         </div>
       `);
       layersRef.current.markersGroup.addLayer(marker);
     });
   }, [points, selectedProvince]);
 
-  // Calculate Distance & Area
-  const handleMeasureClick = (latlng) => {
-    setMeasurePoints((prev) => {
-      const updated = [...prev, latlng];
-      drawMeasurement(updated, measureModeRef.current);
-      return updated;
-    });
-  };
-
-  const drawMeasurement = (coords, mode) => {
+  // Redraw the measurement whenever its points, mode or central meridian change
+  useEffect(() => {
     const group = layersRef.current.measurementGroup;
     if (!group) return;
     group.clearLayers();
+    setMeasurementResult(null);
 
-    if (coords.length < 2) return;
-
-    if (mode === 'distance') {
-      const polyline = L.polyline(coords, { color: '#f5a623', weight: 3, dashArray: '5, 5' }).addTo(group);
-      let totalDist = 0;
-      for (let i = 0; i < coords.length - 1; i++) {
-        totalDist += L.latLng(coords[i]).distanceTo(L.latLng(coords[i + 1]));
-      }
+    const { length, area } = vn2000Measure(measurePoints, selectedProvince.ktt);
+    if (measureMode === 'distance' && measurePoints.length >= 2) {
+      L.polyline(measurePoints, { color: '#f5a623', weight: 3, dashArray: '5, 5' }).addTo(group);
       setMeasurementResult({
         type: 'distance',
-        value: totalDist < 1000 ? `${totalDist.toFixed(1)} m` : `${(totalDist / 1000).toFixed(3)} km`,
+        value: length < 1000 ? `${length.toFixed(1)} m` : `${(length / 1000).toFixed(3)} km`,
       });
-    } else if (mode === 'area' && coords.length >= 3) {
-      const polygon = L.polygon(coords, { color: '#00d4aa', fillColor: '#00d4aa', fillOpacity: 0.25, weight: 2 }).addTo(group);
-      
-      // Geodesic area calculation (Spherical polygon area approximation)
-      const areaM2 = calculateGeodesicArea(coords);
+    } else if (measureMode === 'area' && measurePoints.length >= 3) {
+      L.polygon(measurePoints, { color: '#00d4aa', fillColor: '#00d4aa', fillOpacity: 0.25, weight: 2 }).addTo(group);
       setMeasurementResult({
         type: 'area',
-        m2: `${areaM2.toFixed(1)} m²`,
-        ha: `${(areaM2 / 10000).toFixed(4)} ha`,
+        m2: `${area.toFixed(1)} m²`,
+        ha: `${(area / 10000).toFixed(4)} ha`,
       });
     }
-  };
+  }, [measurePoints, measureMode, selectedProvince]);
 
-  const calculateGeodesicArea = (coords) => {
-    const R = 6378137; // WGS84 radius
-    if (coords.length < 3) return 0;
-    let total = 0;
-    for (let i = 0; i < coords.length; i++) {
-      const j = (i + 1) % coords.length;
-      const [lat1, lon1] = coords[i];
-      const [lat2, lon2] = coords[j];
-      const p1 = (lat1 * Math.PI) / 180;
-      const p2 = (lat2 * Math.PI) / 180;
-      const dLon = ((lon2 - lon1) * Math.PI) / 180;
-      total += dLon * (2 + Math.sin(p1) + Math.sin(p2));
-    }
-    return Math.abs((total * R * R) / 2) / 2;
-  };
-
-  const resetMeasurement = () => {
-    setMeasurePoints([]);
-    setMeasurementResult(null);
-    if (layersRef.current.measurementGroup) {
-      layersRef.current.measurementGroup.clearLayers();
-    }
-  };
+  const resetMeasurement = () => setMeasurePoints([]);
 
   // Export Points to CSV
   const handleExportCSV = () => {
-    let csv = 'Mã mốc,Tên mốc,Vĩ độ (WGS84 Lat),Kinh độ (WGS84 Lon),VN2000 X (Bắc),VN2000 Y (Đông),Cao độ H (m),Loại mốc\n';
+    let csv = 'Mã điểm,Tên điểm,Vĩ độ (WGS84 Lat),Kinh độ (WGS84 Lon),VN2000 X (Bắc),VN2000 Y (Đông),Cao độ H mẫu (m),Loại,Ghi chú\n';
     points.forEach((p) => {
       const vn = wgs84ToVn2000(p.lat, p.lon, selectedProvince.ktt, 3);
-      csv += `${p.id},"${p.name}",${p.lat},${p.lon},${vn.x},${vn.y},${p.h},${p.type}\n`;
+      csv += `${p.id},"${p.name}",${p.lat},${p.lon},${vn.x},${vn.y},${p.h},${p.type},"Dữ liệu mẫu"\n`;
     });
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `Danh_Sach_Moc_Trac_Dia_${selectedProvince.id}.csv`;
+    link.download = `Danh_Sach_Moc_Mau_${selectedProvince.id}.csv`;
     link.click();
   };
 
@@ -412,6 +359,8 @@ export default function WebGISMap({ selectedCoordinate }) {
     };
     reader.readAsText(file);
   };
+
+  const clickedVn = clickedCoord && wgs84ToVn2000(clickedCoord.lat, clickedCoord.lon, selectedProvince.ktt, 3);
 
   return (
     <div className="space-y-6 py-6">
@@ -520,7 +469,7 @@ export default function WebGISMap({ selectedCoordinate }) {
 
         {/* Province selector */}
         <div className="flex items-center space-x-2">
-          <span className="text-[#94a3b8]">Tỉnh thành (KTT):</span>
+          <span className="text-[#94a3b8]">Tỉnh thành trước 7/2025 (KTT):</span>
           <select
             value={selectedProvince.id}
             onChange={(e) => {
@@ -565,8 +514,8 @@ export default function WebGISMap({ selectedCoordinate }) {
           {clickedCoord ? (
             <div className="space-y-1 text-[#e8edf5]">
               <div>WGS-84: <span className="text-[#38bdf8]">{clickedCoord.lat}, {clickedCoord.lon}</span></div>
-              <div>VN-2000 X: <span className="text-[#00d4aa]">{clickedCoord.vnX.toLocaleString()} m</span> (Bắc)</div>
-              <div>VN-2000 Y: <span className="text-[#00d4aa]">{clickedCoord.vnY.toLocaleString()} m</span> (Đông)</div>
+              <div>VN-2000 X: <span className="text-[#00d4aa]">{clickedVn.x.toLocaleString()} m</span> (Bắc)</div>
+              <div>VN-2000 Y: <span className="text-[#00d4aa]">{clickedVn.y.toLocaleString()} m</span> (Đông)</div>
               <div className="text-[10px] text-[#94a3b8] pt-1">KTT {selectedProvince.name}: {selectedProvince.kttStr} (Múi 3°)</div>
               <div className="pt-2 border-t border-[#1e3a5f]/60 flex items-center space-x-2">
                 <a
@@ -580,7 +529,7 @@ export default function WebGISMap({ selectedCoordinate }) {
                 <button
                   type="button"
                   onClick={() => {
-                    navigator.clipboard.writeText(`${clickedCoord.vnX.toFixed(3)}, ${clickedCoord.vnY.toFixed(3)}`);
+                    navigator.clipboard.writeText(`${clickedVn.x.toFixed(3)}, ${clickedVn.y.toFixed(3)}`);
                     alert('Đã sao chép tọa độ VN-2000 (X, Y)');
                   }}
                   className="px-2 py-0.5 rounded bg-[#111827] text-[#00d4aa] hover:text-white border border-[#1e3a5f] hover:border-[#00d4aa] text-[10px] transition-colors"
@@ -596,7 +545,7 @@ export default function WebGISMap({ selectedCoordinate }) {
           {/* Measurement results */}
           {measurementResult && (
             <div className="mt-3 pt-2 border-t border-[#1e3a5f] text-xs">
-              <span className="text-[#f5a623] font-bold">KẾT QUẢ ĐO ĐẠC:</span>
+              <span className="text-[#f5a623] font-bold">KẾT QUẢ ĐO (MẶT PHẲNG VN-2000):</span>
               {measurementResult.type === 'distance' && (
                 <div className="text-white font-bold text-sm mt-0.5">{measurementResult.value}</div>
               )}
@@ -645,7 +594,7 @@ export default function WebGISMap({ selectedCoordinate }) {
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-center space-x-2">
             <MapPin className="w-4 h-4 text-[#00d4aa]" />
-            <h3 className="font-bold text-sm text-white">DANH MỤC MỐC TRẮC ĐỊA & ĐỊA CHÍNH ({points.length} MỐC)</h3>
+            <h3 className="font-bold text-sm text-white">DANH MỤC MỐC MẪU ({points.length} ĐIỂM)</h3>
           </div>
           <button
             onClick={handleExportCSV}
@@ -655,17 +604,18 @@ export default function WebGISMap({ selectedCoordinate }) {
             <span>Xuất CSV (Tọa độ VN-2000)</span>
           </button>
         </div>
+        <p className="text-[11px] text-[#94a3b8]">Ba điểm này là dữ liệu mẫu để minh họa chuyển hệ và xuất CSV, không phải số liệu đo hiện trường.</p>
 
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs border-collapse">
             <thead>
               <tr className="border-b border-[#1e3a5f] text-[#94a3b8]">
                 <th className="py-2 px-3">MÃ MỐC</th>
-                <th className="py-2 px-3">TÊN ĐIỂM ĐO</th>
+                <th className="py-2 px-3">TÊN ĐIỂM MẪU</th>
                 <th className="py-2 px-3">WGS-84 (LAT, LON)</th>
                 <th className="py-2 px-3">VN-2000 X (BẮC)</th>
                 <th className="py-2 px-3">VN-2000 Y (ĐÔNG)</th>
-                <th className="py-2 px-3">ĐỘ CAO H</th>
+                <th className="py-2 px-3">ĐỘ CAO H MẪU</th>
                 <th className="py-2 px-3">PHÂN LOẠI</th>
               </tr>
             </thead>

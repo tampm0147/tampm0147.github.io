@@ -14,7 +14,7 @@ export default function TerrainViewer3D() {
   const [viewMode, setViewMode] = useState('elevation'); // 'elevation' | 'wireframe' | 'pointcloud'
   const [exaggeration, setExaggeration] = useState(1.5);
   const [isScanning, setIsScanning] = useState(true);
-  const [stats, setStats] = useState({ points: '16,384', minElev: '12m', maxElev: '840m' });
+  const stats = { grid: '128 × 128', source: 'Hàm mô phỏng' };
 
   useEffect(() => {
     if (!mountRef.current) return;
@@ -258,27 +258,27 @@ export default function TerrainViewer3D() {
         <div>
           <div className="inline-flex items-center space-x-2 text-xs font-mono text-[#00d4aa] mb-2 uppercase tracking-wider">
             <Box className="w-4 h-4" />
-            <span>3D WEBGL ENGINE • UAV POINT CLOUD & ELEVATION</span>
+            <span>3D WEBGL • MÔ PHỎNG ĐỊA HÌNH</span>
           </div>
           <h2 className="text-3xl font-extrabold text-white">
-            Mô hình 3D Địa hình & Đám mây điểm LiDAR
+            Mô phỏng 3D địa hình trên trình duyệt
           </h2>
           <p className="text-sm text-[#94a3b8] mt-2 max-w-2xl">
-            Trình trực quan hóa mô hình số độ cao (DEM/DSM) và dữ liệu đám mây điểm 3D sau quá trình xử lý bay chụp Drone UAV.
-            Hỗ trợ hiển thị phân tầng cao độ, lưới tam giác bất quy tắc (TIN) và chùm tia quét laser.
+            Mặt địa hình được sinh bằng hàm tuần hoàn trên lưới 128 × 128, không nạp DEM, DSM hay point cloud đo thật.
+            Có thể xem mặt tô cao độ, khung dây và lưới điểm của cùng một mô hình mô phỏng.
           </p>
         </div>
 
         {/* Live HUD Quick stats */}
         <div className="flex items-center space-x-4 bg-[#0a0f1a] p-3 rounded-xl border border-[#1e3a5f]/80 font-mono text-xs">
           <div>
-            <div className="text-[10px] text-[#94a3b8]">MẬT ĐỘ ĐIỂM:</div>
-            <div className="font-bold text-[#00d4aa]">{stats.points} pts</div>
+            <div className="text-[10px] text-[#94a3b8]">LƯỚI MÔ PHỎNG:</div>
+            <div className="font-bold text-[#00d4aa]">{stats.grid}</div>
           </div>
           <div className="h-6 w-px bg-[#1e3a5f]" />
           <div>
-            <div className="text-[10px] text-[#94a3b8]">CAO ĐỘ MIN - MAX:</div>
-            <div className="font-bold text-[#38bdf8]">{stats.minElev} - {stats.maxElev}</div>
+            <div className="text-[10px] text-[#94a3b8]">NGUỒN ĐỘ CAO:</div>
+            <div className="font-bold text-[#38bdf8]">{stats.source}</div>
           </div>
         </div>
       </div>
@@ -292,9 +292,9 @@ export default function TerrainViewer3D() {
         <div className="absolute top-4 left-4 z-20 flex flex-wrap items-center gap-2 p-2 rounded-xl bg-[#060b18]/85 border border-[#1e3a5f] backdrop-blur-md font-mono text-xs shadow-xl">
           <span className="text-[#94a3b8] px-2">Chế độ hiển thị:</span>
           {[
-            { id: 'elevation', label: 'Bản đồ nhiệt Cao độ' },
-            { id: 'wireframe', label: 'Lưới Trắc địa TIN' },
-            { id: 'pointcloud', label: 'Đám mây điểm LiDAR' },
+            { id: 'elevation', label: 'Mặt tô cao độ' },
+            { id: 'wireframe', label: 'Khung dây lưới' },
+            { id: 'pointcloud', label: 'Lưới điểm mô phỏng' },
           ].map((mode) => (
             <button
               key={mode.id}
@@ -339,7 +339,7 @@ export default function TerrainViewer3D() {
               }`}
             >
               {isScanning ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
-              <span>Tia quét LiDAR: {isScanning ? 'ĐANG QUÉT' : 'TẮT'}</span>
+              <span>Mặt quét minh họa: {isScanning ? 'ĐANG CHẠY' : 'TẮT'}</span>
             </button>
             <div className="text-[11px] text-[#94a3b8] hidden md:block">
               (Kéo chuột để xoay góc nhìn 360°)
@@ -353,9 +353,9 @@ export default function TerrainViewer3D() {
         <div className="flex items-center justify-between">
           <div className="flex items-center space-x-2 text-[#00d4aa]">
             <Activity className="w-4 h-4" />
-            <h3 className="font-bold text-sm text-white">MẶT CẮT TRẮC DỌC ĐỊA HÌNH (CROSS-SECTION PROFILE)</h3>
+            <h3 className="font-bold text-sm text-white">MẶT CẮT MINH HỌA (KHÔNG PHẢI SỐ LIỆU ĐO)</h3>
           </div>
-          <span className="text-xs text-[#94a3b8]">Tuyến đo: Tuyến chính A - B</span>
+          <span className="text-xs text-[#94a3b8]">Hình vẽ SVG cố định</span>
         </div>
 
         {/* SVG Profile Chart */}
@@ -385,9 +385,9 @@ export default function TerrainViewer3D() {
             />
           </svg>
           <div className="flex justify-between text-[11px] text-[#94a3b8] mt-2">
-            <span>Điểm A (Km 0+000) • H: 12.5m</span>
-            <span>Đỉnh đồi (Km 0+480) • H: 68.2m</span>
-            <span>Điểm B (Km 0+800) • H: 84.0m</span>
+            <span>Điểm A (minh họa)</span>
+            <span>Đỉnh giữa (minh họa)</span>
+            <span>Điểm B (minh họa)</span>
           </div>
         </div>
       </div>

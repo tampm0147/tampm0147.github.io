@@ -1,11 +1,13 @@
-import React, { Suspense, lazy, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { Activity, Suspense, lazy, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import ErrorBoundary from './components/ErrorBoundary.jsx';
 import Footer from './components/Footer.jsx';
 import Header from './components/Header.jsx';
 import LoadingPanel from './components/LoadingPanel.jsx';
 import Showcase from './components/Showcase.jsx';
 import { TABS } from './data/tabs.js';
+import { DEFAULT_FRAME, SAMPLE_POINTS } from './data/workspace.js';
 import { navigate, useHashRoute } from './hooks/useHashRoute.js';
+import { mergePoints, toMapPoints } from './utils/pointList.js';
 import { pageTitle } from './utils/routes.js';
 
 // Every tool is a separate download, so the first page does not pay for Leaflet or Three.js
@@ -26,7 +28,14 @@ const preloadTab = (tab) => loaders[tab]?.().catch(() => {});
 
 export default function App() {
   const { tab, courseId } = useHashRoute();
-  const [mapTargetCoord, setMapTargetCoord] = useState(null);
+  const [visited, setVisited] = useState([tab]);
+  if (!visited.includes(tab)) setVisited([...visited, tab]);
+
+  // Shared by the converter and the map, so both always work in the same projection
+  const [frameSelection, setFrameSelection] = useState(DEFAULT_FRAME);
+  const [points, setPoints] = useState(SAMPLE_POINTS);
+  const [focus, setFocus] = useState(null);
+
   const mainRef = useRef(null);
   const shownTab = useRef(tab);
 
@@ -42,13 +51,26 @@ export default function App() {
     mainRef.current?.focus({ preventScroll: true }); // keyboard and screen reader users start in the new section
   }, [tab]);
 
-  const handleLocateOnMap = (coord) => {
-    setMapTargetCoord(coord);
+  const showOnMap = (places) => {
+    setFocus((last) => ({ id: (last?.id ?? 0) + 1, places }));
     navigate('webgis');
+  };
+  const sendPoints = (rows) => {
+    setPoints((list) => mergePoints(list, toMapPoints(rows)).points);
+    showOnMap(rows.map(({ lat, lon }) => ({ lat, lon })));
+  };
+
+  const frameProps = { frameSelection, onFrameChange: setFrameSelection };
+  const views = {
+    showcase: <Showcase onNavigate={navigate} />,
+    curriculum: <Curriculum courseId={courseId} onNavigate={navigate} />,
+    webgis: <WebGISMap {...frameProps} points={points} onPointsChange={setPoints} focus={focus} />,
+    vn2000: <VN2000Engine {...frameProps} onShowOnMap={(place) => showOnMap([place])} onSendPoints={sendPoints} />,
+    terrain3d: <TerrainViewer3D />,
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#060b18] text-[#e8edf5]">
+    <div className="min-h-screen flex flex-col">
       <a
         href="#noi-dung"
         className="skip-link"
@@ -68,15 +90,15 @@ export default function App() {
         tabIndex={-1}
         className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 outline-none"
       >
-        <ErrorBoundary key={tab}>
-          <Suspense fallback={<LoadingPanel label={TABS.find((item) => item.id === tab).label} />}>
-            {tab === 'showcase' && <Showcase onNavigate={navigate} />}
-            {tab === 'curriculum' && <Curriculum courseId={courseId} onNavigate={navigate} />}
-            {tab === 'webgis' && <WebGISMap selectedCoordinate={mapTargetCoord} />}
-            {tab === 'vn2000' && <VN2000Engine onLocateOnMap={handleLocateOnMap} />}
-            {tab === 'terrain3d' && <TerrainViewer3D />}
-          </Suspense>
-        </ErrorBoundary>
+        {/* A visited tab is hidden, not removed: what the user typed or imported is still there
+            on return, while its effects (map, animation, listeners) are switched off */}
+        {TABS.filter(({ id }) => visited.includes(id)).map(({ id, label }) => (
+          <Activity key={id} mode={id === tab ? 'visible' : 'hidden'}>
+            <ErrorBoundary>
+              <Suspense fallback={<LoadingPanel label={label} />}>{views[id]}</Suspense>
+            </ErrorBoundary>
+          </Activity>
+        ))}
       </main>
 
       <Footer onIntent={preloadTab} />

@@ -54,7 +54,7 @@ export default function Curriculum({ courseId, onNavigate }) {
 
   useEffect(() => {
     document.title = pageTitle('curriculum', selectedCourse?.title);
-    if (selectedCourse) detailRef.current?.scrollIntoView({ block: 'start' });
+    if (selectedCourse) detailRef.current?.scrollIntoView({ block: 'start', behavior: 'instant' });
   }, [selectedCourse]);
 
   const readyCount = useMemo(

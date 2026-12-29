@@ -68,6 +68,46 @@ export const VN2000_PROVINCES = [
   { id: 'hoabinh', name: 'Hòa Bình', ktt: 106.0, kttStr: "106°00'", zone3: true },
 ];
 
+// The 6° zones used by small-scale topographic maps
+export const ZONE6_MERIDIANS = [
+  { ktt: 105, label: 'Múi 6° số 48, KTT 105°' },
+  { ktt: 111, label: 'Múi 6° số 49, KTT 111°' },
+  { ktt: 117, label: 'Múi 6° số 50, KTT 117°' },
+];
+
+// EPSG codes of the VN-2000 projected systems, so that the same system can be chosen in GIS
+// software and recognised in imported files. 6° zone 50 has no code.
+const EPSG_3 = {
+  102: 5896, 103: 9205, 104: 9206, 104.5: 9207, 104.75: 9208, 105: 5897, 105.5: 9209, 105.75: 9210, 106: 9211,
+  106.25: 9212, 106.5: 9213, 107: 9214, 107.25: 9215, 107.5: 9216, 107.75: 5899, 108: 5898, 108.25: 9217, 108.5: 9218,
+};
+const EPSG_6 = { 105: 3405, 111: 3406 };
+
+export const epsgCode = (ktt, zone) => (zone === 3 ? EPSG_3 : EPSG_6)[ktt] ?? null;
+
+export function meridianFromEpsg(code) {
+  for (const [zone, table] of [[3, EPSG_3], [6, EPSG_6]]) {
+    const entry = Object.entries(table).find(([, value]) => value === Number(code));
+    if (entry) return { ktt: Number(entry[0]), zone };
+  }
+  return null;
+}
+
+// Everything about the projection behind a { provinceId, zone6Ktt } choice (see workspace.js)
+export function resolveFrame({ provinceId, zone6Ktt }) {
+  const province = VN2000_PROVINCES.find((item) => item.id === provinceId) ?? VN2000_PROVINCES[0];
+  const zone = zone6Ktt ? 6 : 3;
+  const ktt = zone6Ktt ?? province.ktt;
+  return {
+    ktt,
+    zone,
+    k0: zone === 3 ? 0.9999 : 0.9996,
+    kttStr: zone === 3 ? province.kttStr : `${ktt}°00'`,
+    name: zone === 3 ? province.name : `Múi 6° KTT ${ktt}°`,
+    epsg: epsgCode(ktt, zone),
+  };
+}
+
 // VN-2000 Transverse Mercator. The official rotations (EPSG:6960) turn the axes, while +towgs84
 // turns the position vector, hence the three reversed signs.
 export function getVN2000ProjDef(ktt, zone = 3) {
@@ -75,45 +115,36 @@ export function getVN2000ProjDef(ktt, zone = 3) {
   return `+proj=tmerc +lat_0=0 +lon_0=${ktt} +k=${scale} +x_0=500000 +y_0=0 +ellps=WGS84 +towgs84=-191.90441429,-39.30318279,-111.45032835,0.00928836,-0.01975479,0.00427372,0.252906278 +units=m +no_defs`;
 }
 
-// Plausibility box around the mainland, Hoàng Sa and Trường Sa
-const isPlausible = (lat, lon) => lat >= 6.5 && lat <= 24 && lon >= 102 && lon <= 117.5;
+const converters = new Map();
 
-// Chuyển đổi VN-2000 (X - Bắc, Y - Đông) sang WGS-84 (Lat, Lon)
+function converterFor(ktt, zone) {
+  const key = `${zone}/${ktt}`;
+  if (!converters.has(key)) converters.set(key, proj4(getVN2000ProjDef(ktt, zone), 'EPSG:4326'));
+  return converters.get(key);
+}
+
+// Box around the mainland, Hoàng Sa and Trường Sa
+export const isInVietnam = (lat, lon) => lat >= 6.5 && lat <= 24 && lon >= 102 && lon <= 117.5;
+
+// VN-2000 (X north, Y east) to WGS-84. proj4 takes [easting, northing], that is [Y, X].
 export function vn2000ToWgs84(x, y, ktt, zone = 3) {
-  try {
-    const vnDef = getVN2000ProjDef(ktt, zone);
-    // proj4 nhận [easting, northing] = [Y, X]
-    const [lon, lat] = proj4(vnDef, 'EPSG:4326', [parseFloat(y), parseFloat(x)]);
-    return {
-      lat: Number(lat.toFixed(7)),
-      lon: Number(lon.toFixed(7)),
-      isValid: isPlausible(lat, lon)
-    };
-  } catch (err) {
-    console.error('VN-2000 -> WGS84 error:', err);
-    return { lat: 0, lon: 0, isValid: false, error: err.message };
-  }
+  const input = [Number(y), Number(x)];
+  if (!input.every(Number.isFinite)) return { lat: NaN, lon: NaN, isValid: false };
+  const [lon, lat] = converterFor(ktt, zone).forward(input);
+  return { lat: Number(lat.toFixed(10)), lon: Number(lon.toFixed(10)), isValid: isInVietnam(lat, lon) };
 }
 
-// Chuyển đổi WGS-84 (Lat, Lon) sang VN-2000 (X - Bắc, Y - Đông)
+// WGS-84 to VN-2000 (X north, Y east)
 export function wgs84ToVn2000(lat, lon, ktt, zone = 3) {
-  try {
-    const vnDef = getVN2000ProjDef(ktt, zone);
-    const [y, x] = proj4('EPSG:4326', vnDef, [parseFloat(lon), parseFloat(lat)]);
-    return {
-      x: Number(x.toFixed(3)), // Northing (X)
-      y: Number(y.toFixed(3)), // Easting (Y)
-      isValid: isPlausible(parseFloat(lat), parseFloat(lon))
-    };
-  } catch (err) {
-    console.error('WGS84 -> VN-2000 error:', err);
-    return { x: 0, y: 0, isValid: false, error: err.message };
-  }
+  const input = [Number(lon), Number(lat)];
+  if (!input.every(Number.isFinite)) return { x: NaN, y: NaN, isValid: false };
+  const [y, x] = converterFor(ktt, zone).inverse(input);
+  return { x: Number(x.toFixed(3)), y: Number(y.toFixed(3)), isValid: isInVietnam(input[1], input[0]) };
 }
 
-// Length of the line through [lat, lon] points and area of the ring they close, on the 3° plane
-export function vn2000Measure(coords, ktt) {
-  const points = coords.map(([lat, lon]) => wgs84ToVn2000(lat, lon, ktt));
+// Length of the line through [lat, lon] points and area of the ring they close, on the plane
+export function vn2000Measure(coords, ktt, zone = 3) {
+  const points = coords.map(([lat, lon]) => wgs84ToVn2000(lat, lon, ktt, zone));
   let length = 0;
   let doubleArea = 0;
   points.forEach((p, i) => {
@@ -122,4 +153,21 @@ export function vn2000Measure(coords, ktt) {
     doubleArea += p.x * next.y - next.x * p.y;
   });
   return { length, area: Math.abs(doubleArea) / 2 };
+}
+
+// Point scale factor of the projection: a length on the plane divided by the one on the ellipsoid
+export function scaleFactor(lat, lon, ktt, zone = 3) {
+  const rad = Math.PI / 180;
+  const e2 = 0.0066943799901413165; // WGS-84
+  const ep2 = e2 / (1 - e2);
+  const cos = Math.cos(lat * rad);
+  const T = Math.tan(lat * rad) ** 2;
+  const C = ep2 * cos ** 2;
+  const A = (lon - ktt) * rad * cos;
+  const series =
+    1 +
+    ((1 + C) * A ** 2) / 2 +
+    ((5 - 4 * T + 42 * C + 13 * C ** 2 - 28 * ep2) * A ** 4) / 24 +
+    ((61 - 148 * T + 16 * T ** 2) * A ** 6) / 720;
+  return (zone === 3 ? 0.9999 : 0.9996) * series;
 }

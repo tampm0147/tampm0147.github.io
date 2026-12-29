@@ -1,461 +1,322 @@
-import React, { useEffect, useState } from 'react';
-import { Satellite, ArrowRightLeft, Copy, Check, MapPin, Download, RefreshCw, Layers, Compass, HelpCircle } from 'lucide-react';
-import { VN2000_PROVINCES, vn2000ToWgs84, wgs84ToVn2000 } from '../data/vn2000.js';
+import React, { useDeferredValue, useMemo, useState } from 'react';
+import { FileUp, MapPin, MapPinned } from 'lucide-react';
+import ExportButtons from './ExportButtons.jsx';
+import FramePicker from './FramePicker.jsx';
+import { Button, CopyButton, Field, FileButton, Notice, PageHeader, Panel, Segmented, TableScroll } from './ui.jsx';
+import { resolveFrame } from '../data/vn2000.js';
+import { downloadCsv, downloadGeoJson, pointsToCsv } from '../utils/exports.js';
+import { readTextFile } from '../utils/files.js';
+import { formatDegrees, formatMetres, toDms } from '../utils/format.js';
+import { pointsToGeoJson } from '../utils/geojson.js';
+import { parseNumber } from '../utils/numbers.js';
+import { convertPoint, convertRows, parsePoints, summarize, SWAP_HINT, SYSTEMS } from '../utils/points.js';
 
-export default function VN2000Engine({ onLocateOnMap }) {
-  const [direction, setDirection] = useState('vn2wgs'); // 'vn2wgs' | 'wgs2vn'
-  const [selectedProvince, setSelectedProvince] = useState(VN2000_PROVINCES[0]); // HCM default
-  const [zone6Ktt, setZone6Ktt] = useState(null); // central meridian of a 6° zone; null = 3° zone of the province
-  const zone = zone6Ktt ? 6 : 3;
-  const ktt = zone6Ktt ?? selectedProvince.ktt;
-  const [searchFilter, setSearchFilter] = useState('');
+const DIRECTIONS = [
+  { value: 'vn2000', label: 'VN-2000 sang WGS-84' },
+  { value: 'wgs84', label: 'WGS-84 sang VN-2000' },
+];
 
-  // Single Input state
-  // Initial example coordinate in TP.HCM (HCMUNRE area approx)
-  const [vnX, setVnX] = useState('1195420.500'); // X (Bắc)
-  const [vnY, setVnY] = useState('605120.300');  // Y (Đông)
-  const [wgsLat, setWgsLat] = useState('10.801542');
-  const [wgsLon, setWgsLon] = useState('106.657821');
+const EXAMPLES = {
+  vn2000: 'Moc01, 1195420.500, 605120.300, 4.25\nMoc02, 1195600.250, 605300.800, 4.61\nMoc03, 1195850.120, 605050.450, 3.98',
+  wgs84: 'Moc01, 10.80832510, 106.71313040\nMoc02, 10.80994470, 106.71478800\nMoc03, 10.81221380, 106.71250550',
+};
 
-  // Copied toast state
-  const [copied, setCopied] = useState(false);
+// Which decimals belong to which system
+const show = (system) => (system === 'vn2000' ? formatMetres : formatDegrees);
+const UNITS = { vn2000: 'm', wgs84: '°' };
 
-  // Batch input
-  const [batchText, setBatchText] = useState(`Moc01, 1195420.500, 605120.300
-Moc02, 1195600.250, 605300.800
-Moc03, 1195850.120, 605050.450`);
-  const [batchResults, setBatchResults] = useState([]);
-
-  // Rows computed with other settings must not stay on screen or reach the CSV
-  useEffect(() => {
-    setBatchResults([]);
-  }, [direction, ktt, zone]);
-
-  // Calculate single
-  const singleResult = (() => {
-    if (direction === 'vn2wgs') {
-      const res = vn2000ToWgs84(vnX, vnY, ktt, zone);
-      return {
-        ...res,
-        dmsLat: toDMS(res.lat, 'lat'),
-        dmsLon: toDMS(res.lon, 'lon'),
-      };
-    } else {
-      const res = wgs84ToVn2000(wgsLat, wgsLon, ktt, zone);
-      return res;
-    }
-  })();
-
-  function toDMS(val, type) {
-    if (isNaN(val)) return '';
-    const abs = Math.abs(val);
-    const deg = Math.floor(abs);
-    const minFloat = (abs - deg) * 60;
-    const min = Math.floor(minFloat);
-    const sec = ((minFloat - min) * 60).toFixed(2);
-    const dir = type === 'lat' ? (val >= 0 ? 'N' : 'S') : val >= 0 ? 'E' : 'W';
-    return `${deg}°${min}'${sec}" ${dir}`;
-  }
-
-  const copyToClipboard = (text) => {
-    navigator.clipboard.writeText(text);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
-  };
-
-  // Run Batch Conversion
-  const handleRunBatch = () => {
-    const lines = batchText.trim().split('\n');
-    const results = [];
-
-    lines.forEach((line, idx) => {
-      const parts = line.split(/[,;\t]+/).map((s) => s.trim());
-      if (parts.length >= 3) {
-        const id = parts[0];
-        const val1 = parseFloat(parts[1]);
-        const val2 = parseFloat(parts[2]);
-
-        if (direction === 'vn2wgs') {
-          const res = vn2000ToWgs84(val1, val2, ktt, zone);
-          results.push({ id, inX: val1, inY: val2, outLat: res.lat, outLon: res.lon, valid: res.isValid });
-        } else {
-          const res = wgs84ToVn2000(val1, val2, ktt, zone);
-          results.push({ id, inLat: val1, inLon: val2, outX: res.x, outY: res.y, valid: res.isValid });
-        }
-      }
-    });
-    setBatchResults(results);
-  };
-
-  // Export batch to CSV
-  const exportBatchCSV = () => {
-    if (!batchResults.length) return;
-    let csv = '';
-    if (direction === 'vn2wgs') {
-      csv = 'Mã mốc,VN2000 X (Bắc),VN2000 Y (Đông),WGS84 Vĩ độ (Lat),WGS84 Kinh độ (Lon)\n';
-      batchResults.forEach((r) => {
-        csv += `${r.id},${r.inX},${r.inY},${r.outLat},${r.outLon}\n`;
-      });
-    } else {
-      csv = 'Mã mốc,WGS84 Vĩ độ (Lat),WGS84 Kinh độ (Lon),VN2000 X (Bắc),VN2000 Y (Đông)\n';
-      batchResults.forEach((r) => {
-        csv += `${r.id},${r.inLat},${r.inLon},${r.outX},${r.outY}\n`;
-      });
-    }
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `Chuyen_He_Toa_Do_${selectedProvince.id}.csv`;
-    a.click();
-  };
-
-  const filteredProvinces = VN2000_PROVINCES.filter((p) =>
-    p.name.toLowerCase().includes(searchFilter.toLowerCase())
+function CoordinateInput({ system, part, value, onChange, error, example }) {
+  return (
+    <Field label={`${SYSTEMS[system][part]} (${UNITS[system]})`} error={error}>
+      {(attributes) => (
+        <input
+          {...attributes}
+          type="text" // number fields refuse pasted values such as 1.195.420,500
+          inputMode="decimal"
+          autoComplete="off"
+          spellCheck={false}
+          className="control font-mono"
+          placeholder={example}
+          value={value}
+          onChange={(event) => onChange(event.target.value)}
+        />
+      )}
+    </Field>
   );
+}
+
+function ResultValue({ label, value, detail, tone }) {
+  return (
+    <div>
+      <dt className="text-sm text-muted">{label}</dt>
+      <dd className={`font-mono text-xl font-semibold tabular-nums break-words ${tone}`}>{value}</dd>
+      {detail && <dd className="font-mono text-sm text-muted">{detail}</dd>}
+    </div>
+  );
+}
+
+function SinglePoint({ system, frame, input, onInput, onShowOnMap }) {
+  const values = { first: parseNumber(input.first), second: parseNumber(input.second) };
+  const errorOf = (part) => (input[part].trim() && values[part] === null ? 'Không phải là một số' : null);
+  const complete = values.first !== null && values.second !== null;
+  const result = complete ? convertPoint(values, system, frame) : null;
+  const usable = result && result.status !== 'error';
+  const examples = system === 'vn2000' ? ['1195420.500', '605120.300'] : ['10.80832510', '106.71313040'];
+  const output =
+    usable &&
+    (system === 'vn2000'
+      ? [
+          ['Vĩ độ', `${formatDegrees(result.lat)}°`, toDms(result.lat, 'lat', 3)],
+          ['Kinh độ', `${formatDegrees(result.lon)}°`, toDms(result.lon, 'lon', 3)],
+        ]
+      : [
+          ['X (Bắc)', `${formatMetres(result.x)} m`],
+          ['Y (Đông)', `${formatMetres(result.y)} m`],
+        ]);
 
   return (
-    <div className="space-y-12 py-6 max-w-6xl mx-auto font-sans">
-      {/* Title */}
-      <div className="border-b border-[#1e3a5f]/60 pb-6">
-        <div className="inline-flex items-center space-x-2 text-xs font-mono text-[#00d4aa] mb-2 uppercase tracking-wider">
-          <Satellite className="w-4 h-4" />
-          <span>GEODETIC PROJECTION ENGINE • QĐ 05/2007/QĐ-BTNMT</span>
-        </div>
-        <h2 className="text-3xl font-extrabold text-white">
-          Chuyển đổi Hệ Tọa độ VN-2000 ↔ WGS-84
-        </h2>
-          <p className="text-sm text-[#94a3b8] mt-2 max-w-3xl">
-          Công cụ chuyển đổi tọa độ VN-2000 (X Bắc, Y Đông) và WGS-84.
-          Dùng KTT 63 tỉnh theo địa giới trước 01/7/2025, múi 3° (k=0.9999) hoặc múi 6° (k=0.9996).
-          Phép chiếu Transverse Mercator trên ellipsoid WGS-84; kết quả làm tròn theo engine trong mã nguồn.
-        </p>
+    <Panel title="Một điểm" bodyClassName="p-4 grid gap-6 lg:grid-cols-2">
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-1 content-start">
+        {['first', 'second'].map((part, i) => (
+          <CoordinateInput
+            key={part}
+            system={system}
+            part={part}
+            value={input[part]}
+            onChange={(value) => onInput({ ...input, [part]: value })}
+            error={errorOf(part)}
+            example={examples[i]}
+          />
+        ))}
       </div>
 
-      {/* Main Control Panel */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-        {/* Left Settings: Province & Zone */}
-        <div className="p-6 rounded-2xl bg-[#0a0f1a] border border-[#1e3a5f]/70 space-y-6">
-          <h3 className="font-bold text-sm text-white font-mono flex items-center space-x-2 text-[#00d4aa]">
-            <Layers className="w-4 h-4" />
-            <span>THAM SỐ HỆ QUY CHIẾU</span>
-          </h3>
-
-          {/* Direction toggle */}
-          <div className="space-y-2">
-            <label className="text-xs font-mono text-[#94a3b8]">Chiều chuyển đổi:</label>
-            <div className="grid grid-cols-2 gap-2 p-1 bg-[#111827] rounded-xl border border-[#1e3a5f]">
-              <button
-                onClick={() => setDirection('vn2wgs')}
-                className={`py-2 px-3 rounded-lg text-xs font-mono font-bold transition-all ${
-                  direction === 'vn2wgs'
-                    ? 'bg-[#00d4aa] text-[#060b18] shadow'
-                    : 'text-[#94a3b8] hover:text-white'
-                }`}
-              >
-                VN-2000 ➔ WGS-84
-              </button>
-              <button
-                onClick={() => setDirection('wgs2vn')}
-                className={`py-2 px-3 rounded-lg text-xs font-mono font-bold transition-all ${
-                  direction === 'wgs2vn'
-                    ? 'bg-[#00d4aa] text-[#060b18] shadow'
-                    : 'text-[#94a3b8] hover:text-white'
-                }`}
-              >
-                WGS-84 ➔ VN-2000
-              </button>
-            </div>
-          </div>
-
-          {/* Zone selection */}
-          <div className="space-y-2">
-            <div className="flex items-center justify-between">
-              <label className="text-xs font-mono text-[#94a3b8]">Múi chiếu (Zone):</label>
-              <span className="text-[11px] font-mono text-[#f5a623]">
-                {zone === 3 ? 'k=0.9999 (Địa chính)' : 'k=0.9996 (Địa hình)'}
-              </span>
-            </div>
-            <div className="grid grid-cols-2 gap-2">
-              {[
-                [null, 'Múi 3° (Thực địa/Địa chính)'],
-                [105, 'Múi 6° số 48 (KTT 105°)'],
-                [111, 'Múi 6° số 49 (KTT 111°)'],
-                [117, 'Múi 6° số 50 (KTT 117°)'],
-              ].map(([value, label]) => (
-                <button
-                  key={label}
-                  onClick={() => setZone6Ktt(value)}
-                  className={`py-2 px-3 rounded-lg text-xs font-mono border transition-all ${
-                    zone6Ktt === value
-                      ? 'bg-[#111827] border-[#00d4aa] text-[#00d4aa] font-bold'
-                      : 'bg-[#111827]/40 border-[#1e3a5f] text-[#94a3b8] hover:text-white'
-                  }`}
-                >
-                  {label}
-                </button>
+      <div className="space-y-4" aria-live="polite">
+        {!complete && (
+          <p className="text-sm text-muted">
+            Nhập {SYSTEMS[system].first} và {SYSTEMS[system].second} để xem kết quả. Số có thể viết kiểu 1195420.5 hoặc
+            1.195.420,5.
+          </p>
+        )}
+        {result && result.status !== 'ok' && <Notice level={result.status}>{result.message}.</Notice>}
+        {usable && (
+          <>
+            <dl className="grid gap-4 sm:grid-cols-2">
+              {output.map(([label, value, detail]) => (
+                <ResultValue key={label} label={label} value={value} detail={detail} tone={system === 'vn2000' ? 'text-wgs' : 'text-contour'} />
               ))}
-            </div>
-          </div>
-
-          {/* Province Central Meridian */}
-          <div className="space-y-2">
-            <label className="text-xs font-mono text-[#94a3b8]">Kinh tuyến trục tỉnh thành (chỉ dùng cho múi 3°):</label>
-            <input
-              type="text"
-              placeholder="Tìm kiếm tỉnh thành..."
-              value={searchFilter}
-              onChange={(e) => setSearchFilter(e.target.value)}
-              className="w-full bg-[#111827] text-white border border-[#1e3a5f] rounded-lg px-3 py-1.5 text-xs font-mono focus:border-[#00d4aa] outline-none"
-            />
-            <div className="max-h-48 overflow-y-auto space-y-1 pr-1 border border-[#1e3a5f]/40 rounded-lg p-1 bg-[#111827]/40">
-              {filteredProvinces.map((p) => (
-                <button
-                  key={p.id}
-                  onClick={() => setSelectedProvince(p)}
-                  className={`w-full text-left px-2.5 py-1.5 rounded text-xs font-mono flex items-center justify-between transition-colors ${
-                    selectedProvince.id === p.id
-                      ? 'bg-[#00d4aa]/20 text-[#00d4aa] font-bold'
-                      : 'text-[#94a3b8] hover:bg-[#111827] hover:text-white'
-                  }`}
-                >
-                  <span>{p.name}</span>
-                  <span className="text-[11px] opacity-70">{p.kttStr}</span>
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="p-3 rounded-lg bg-[#111827] border border-[#1e3a5f]/60 text-[11px] text-[#94a3b8] font-mono leading-relaxed">
-            <div className="text-white font-bold mb-1">KTT Hiện tại: {zone === 3 ? selectedProvince.name : 'Múi 6°'}</div>
-            <div>• Kinh độ gốc L0: {ktt}° {zone === 3 && `(${selectedProvince.kttStr})`}</div>
-            <div>• Độ lệch trục X0: 500,000 m</div>
-            <div>• Elip tính toán: WGS-84</div>
-            <div>• Hệ số chiếu: {zone === 3 ? '0.9999' : '0.9996'}</div>
-          </div>
-        </div>
-
-        {/* Right Computation Box: Input & Output */}
-        <div className="lg:col-span-2 p-6 rounded-2xl bg-[#0a0f1a] border border-[#1e3a5f]/70 space-y-6">
-          <div className="flex items-center justify-between border-b border-[#1e3a5f]/60 pb-3">
-            <h3 className="font-bold text-sm text-white font-mono flex items-center space-x-2 text-[#00d4aa]">
-              <Compass className="w-4 h-4" />
-              <span>TÍNH TOÁN ĐIỂM ĐƠN LẺ</span>
-            </h3>
-            <span className="text-xs font-mono text-[#38bdf8]">
-              {direction === 'vn2wgs' ? 'Nhập X, Y ➔ Nhận Lat, Lon' : 'Nhập Lat, Lon ➔ Nhận X, Y'}
-            </span>
-          </div>
-
-          {/* Form input */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            {direction === 'vn2wgs' ? (
-              <>
-                <div className="space-y-1.5 font-mono">
-                  <label className="text-xs text-[#94a3b8]">Tọa độ X (Northing - Bắc) [m]:</label>
-                  <input
-                    type="number"
-                    value={vnX}
-                    onChange={(e) => setVnX(e.target.value)}
-                    className="w-full bg-[#111827] text-white border border-[#1e3a5f] rounded-lg px-3.5 py-2 text-sm focus:border-[#00d4aa] outline-none"
-                    placeholder="Ví dụ: 1195420.500"
-                  />
-                </div>
-                <div className="space-y-1.5 font-mono">
-                  <label className="text-xs text-[#94a3b8]">Tọa độ Y (Easting - Đông) [m]:</label>
-                  <input
-                    type="number"
-                    value={vnY}
-                    onChange={(e) => setVnY(e.target.value)}
-                    className="w-full bg-[#111827] text-white border border-[#1e3a5f] rounded-lg px-3.5 py-2 text-sm focus:border-[#00d4aa] outline-none"
-                    placeholder="Ví dụ: 605120.300"
-                  />
-                </div>
-              </>
-            ) : (
-              <>
-                <div className="space-y-1.5 font-mono">
-                  <label className="text-xs text-[#94a3b8]">Vĩ độ (WGS-84 Latitude) [độ]:</label>
-                  <input
-                    type="number"
-                    step="0.000001"
-                    value={wgsLat}
-                    onChange={(e) => setWgsLat(e.target.value)}
-                    className="w-full bg-[#111827] text-white border border-[#1e3a5f] rounded-lg px-3.5 py-2 text-sm focus:border-[#00d4aa] outline-none"
-                    placeholder="Ví dụ: 10.801542"
-                  />
-                </div>
-                <div className="space-y-1.5 font-mono">
-                  <label className="text-xs text-[#94a3b8]">Kinh độ (WGS-84 Longitude) [độ]:</label>
-                  <input
-                    type="number"
-                    step="0.000001"
-                    value={wgsLon}
-                    onChange={(e) => setWgsLon(e.target.value)}
-                    className="w-full bg-[#111827] text-white border border-[#1e3a5f] rounded-lg px-3.5 py-2 text-sm focus:border-[#00d4aa] outline-none"
-                    placeholder="Ví dụ: 106.657821"
-                  />
-                </div>
-              </>
-            )}
-          </div>
-
-          {/* Results Display Card */}
-          <div className="p-6 rounded-xl bg-gradient-to-br from-[#111827] to-[#0a0f1a] border border-[#00d4aa]/40 shadow-xl space-y-4">
-            <div className="flex items-center justify-between">
-              <span
-                className={`text-xs font-mono font-bold flex items-center space-x-1.5 ${
-                  singleResult.isValid ? 'text-[#00d4aa]' : 'text-[#ef4444]'
-                }`}
+            </dl>
+            <div className="flex flex-wrap gap-2">
+              <CopyButton
+                text={
+                  system === 'vn2000'
+                    ? `${formatDegrees(result.lat)}, ${formatDegrees(result.lon)}`
+                    : `${formatMetres(result.x)}, ${formatMetres(result.y)}`
+                }
               >
-                <span className="w-2 h-2 rounded-full bg-current animate-ping" />
-                <span>
-                  {singleResult.isValid ? 'KẾT QUẢ CHUYỂN ĐỔI' : 'KIỂM TRA LẠI TỌA ĐỘ NHẬP VÀ KINH TUYẾN TRỤC'}
-                </span>
-              </span>
-              {copied && <span className="text-xs font-mono text-[#00d4aa]">Đã sao chép!</span>}
+                Sao chép kết quả
+              </CopyButton>
+              <Button variant="primary" icon={MapPin} onClick={() => onShowOnMap({ lat: result.lat, lon: result.lon })}>
+                Xem trên bản đồ
+              </Button>
             </div>
-
-            {direction === 'vn2wgs' ? (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 font-mono">
-                <div className="p-3 rounded-lg bg-[#060b18] border border-[#1e3a5f]">
-                  <div className="text-[11px] text-[#94a3b8]">WGS-84 VĨ ĐỘ (LAT):</div>
-                  <div className="text-lg font-bold text-white mt-1">{singleResult.lat}°</div>
-                  <div className="text-xs text-[#38bdf8] mt-0.5">{singleResult.dmsLat}</div>
-                </div>
-                <div className="p-3 rounded-lg bg-[#060b18] border border-[#1e3a5f]">
-                  <div className="text-[11px] text-[#94a3b8]">WGS-84 KINH ĐỘ (LON):</div>
-                  <div className="text-lg font-bold text-white mt-1">{singleResult.lon}°</div>
-                  <div className="text-xs text-[#38bdf8] mt-0.5">{singleResult.dmsLon}</div>
-                </div>
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 font-mono">
-                <div className="p-3 rounded-lg bg-[#060b18] border border-[#1e3a5f]">
-                  <div className="text-[11px] text-[#94a3b8]">VN-2000 X (BẮC / NORTHING):</div>
-                  <div className="text-lg font-bold text-white mt-1">{singleResult.x?.toLocaleString()} m</div>
-                </div>
-                <div className="p-3 rounded-lg bg-[#060b18] border border-[#1e3a5f]">
-                  <div className="text-[11px] text-[#94a3b8]">VN-2000 Y (ĐÔNG / EASTING):</div>
-                  <div className="text-lg font-bold text-white mt-1">{singleResult.y?.toLocaleString()} m</div>
-                </div>
-              </div>
-            )}
-
-            {/* Actions for result */}
-            <div className="flex flex-wrap items-center gap-3 pt-2">
-              <button
-                onClick={() => {
-                  const text =
-                    direction === 'vn2wgs'
-                      ? `${singleResult.lat}, ${singleResult.lon}`
-                      : `${singleResult.x}, ${singleResult.y}`;
-                  copyToClipboard(text);
-                }}
-                className="flex items-center space-x-1.5 px-3 py-1.5 rounded-lg bg-[#060b18] border border-[#1e3a5f] hover:border-[#00d4aa] text-white text-xs font-mono transition-colors"
-              >
-                <Copy className="w-3.5 h-3.5 text-[#00d4aa]" />
-                <span>Sao chép kết quả</span>
-              </button>
-
-              <button
-                onClick={() => {
-                  const lat = direction === 'vn2wgs' ? singleResult.lat : parseFloat(wgsLat);
-                  const lon = direction === 'vn2wgs' ? singleResult.lon : parseFloat(wgsLon);
-                  if (onLocateOnMap) onLocateOnMap({ lat, lon });
-                }}
-                disabled={!singleResult.isValid}
-                className="flex items-center space-x-1.5 px-3 py-1.5 rounded-lg bg-[#00d4aa] text-[#060b18] font-bold text-xs font-mono hover:bg-[#00d4aa]/90 transition-all shadow-md shadow-[#00d4aa]/20 disabled:opacity-60 disabled:cursor-not-allowed"
-              >
-                <MapPin className="w-3.5 h-3.5" />
-                <span>Xem vị trí trên Bản đồ WebGIS</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Batch Conversion Section */}
-      <div className="p-6 rounded-2xl bg-[#0a0f1a] border border-[#1e3a5f]/70 space-y-4 font-mono">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#1e3a5f]/60 pb-3">
-          <div>
-            <h3 className="font-bold text-sm text-white flex items-center space-x-2 text-[#00d4aa]">
-              <RefreshCw className="w-4 h-4" />
-              <span>CHUYỂN ĐỔI HÀNG LOẠT (BATCH PROCESSING)</span>
-            </h3>
-            <p className="text-xs text-[#94a3b8] mt-1">
-              Dán danh sách tọa độ (Định dạng: Mã điểm, Tọa độ 1, Tọa độ 2 cách nhau bằng dấu phẩy)
-            </p>
-          </div>
-          <div className="flex items-center space-x-2">
-            <button
-              onClick={handleRunBatch}
-              className="px-4 py-2 rounded-lg bg-[#00d4aa] text-[#060b18] font-bold text-xs hover:bg-[#00d4aa]/90 transition-all"
-            >
-              Chuyển đổi ngay ({batchText.trim().split('\n').length} điểm)
-            </button>
-            {batchResults.length > 0 && (
-              <button
-                onClick={exportBatchCSV}
-                className="flex items-center space-x-1.5 px-3 py-2 rounded-lg bg-[#111827] text-white border border-[#1e3a5f] hover:border-[#00d4aa] text-xs transition-colors"
-              >
-                <Download className="w-3.5 h-3.5 text-[#00d4aa]" />
-                <span>Xuất file CSV</span>
-              </button>
-            )}
-          </div>
-        </div>
-
-        <textarea
-          rows={4}
-          value={batchText}
-          onChange={(e) => setBatchText(e.target.value)}
-          className="w-full bg-[#111827] text-white border border-[#1e3a5f] rounded-lg p-3 text-xs leading-relaxed focus:border-[#00d4aa] outline-none"
-          placeholder="Moc01, 1195420.500, 605120.300&#10;Moc02, 1195600.250, 605300.800"
-        />
-
-        {/* Batch results table */}
-        {batchResults.length > 0 && (
-          <div className="overflow-x-auto pt-2">
-            <table className="w-full text-left text-xs border-collapse">
-              <thead>
-                <tr className="border-b border-[#1e3a5f] text-[#94a3b8]">
-                  <th className="py-2 px-3">MÃ ĐIỂM</th>
-                  <th className="py-2 px-3">INPUT 1</th>
-                  <th className="py-2 px-3">INPUT 2</th>
-                  <th className="py-2 px-3">OUTPUT 1</th>
-                  <th className="py-2 px-3">OUTPUT 2</th>
-                  <th className="py-2 px-3">TRẠNG THÁI</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#1e3a5f]/40 text-[#e8edf5]">
-                {batchResults.map((r, i) => (
-                  <tr key={i} className="hover:bg-[#111827]/60">
-                    <td className="py-2 px-3 font-bold text-[#00d4aa]">{r.id}</td>
-                    <td className="py-2 px-3">{direction === 'vn2wgs' ? r.inX : r.inLat}</td>
-                    <td className="py-2 px-3">{direction === 'vn2wgs' ? r.inY : r.inLon}</td>
-                    <td className="py-2 px-3 text-[#38bdf8] font-bold">
-                      {direction === 'vn2wgs' ? r.outLat : r.outX?.toLocaleString()}
-                    </td>
-                    <td className="py-2 px-3 text-[#38bdf8] font-bold">
-                      {direction === 'vn2wgs' ? r.outLon : r.outY?.toLocaleString()}
-                    </td>
-                    <td className="py-2 px-3">
-                      <span
-                        className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                          r.valid ? 'bg-[#00d4aa]/15 text-[#00d4aa]' : 'bg-[#ef4444]/15 text-[#ef4444]'
-                        }`}
-                      >
-                        {r.valid ? 'HỢP LỆ' : 'KIỂM TRA LẠI'}
-                      </span>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          </>
         )}
       </div>
+    </Panel>
+  );
+}
+
+const STATUS = {
+  ok: { label: 'Hợp lệ', style: 'text-contour' },
+  warn: { label: 'Lưu ý', style: 'text-amber' },
+  error: { label: 'Lỗi', style: 'text-danger' },
+};
+const MAX_ROWS = 200;
+
+function PointList({ system, frame, onSendPoints }) {
+  const [text, setText] = useState(EXAMPLES.vn2000);
+  const [swap, setSwap] = useState(false);
+  const [onlyProblems, setOnlyProblems] = useState(false);
+  const [fileError, setFileError] = useState(null);
+
+  // Typing stays smooth while a long list is converted
+  const deferredText = useDeferredValue(text);
+  const parsed = useMemo(() => parsePoints(deferredText, { system, swap }), [deferredText, system, swap]);
+  const rows = useMemo(() => convertRows(parsed, frame), [parsed, frame.ktt, frame.zone]);
+  const count = summarize(rows);
+  const problems = count.warn + count.error;
+  const usable = rows.filter((row) => row.status !== 'error');
+  const visible = onlyProblems && problems ? rows.filter((row) => row.status !== 'ok') : rows;
+
+  const replaceText = (value) => {
+    setText(value);
+    setSwap(false);
+    setFileError(null);
+  };
+  const openFile = async (file) => {
+    try {
+      replaceText(await readTextFile(file, 20));
+    } catch (error) {
+      setFileError(error.message);
+    }
+  };
+  const name = `toa-do-ktt-${frame.ktt}`;
+  const [inFirst, inSecond, outFirst, outSecond] =
+    system === 'vn2000' ? ['first', 'second', 'lat', 'lon'] : ['first', 'second', 'x', 'y'];
+  const other = system === 'vn2000' ? 'wgs84' : 'vn2000';
+  const cell = (value, format) => (Number.isFinite(value) ? format(value) : '');
+
+  return (
+    <Panel title="Danh sách điểm" bodyClassName="p-4 space-y-4">
+      <Field
+        label="Dán danh sách, mỗi dòng một điểm"
+        hint={`Thứ tự: mã điểm, ${SYSTEMS[system].first}, ${SYSTEMS[system].second}, có thể thêm H và ghi chú. Ngăn cách bằng dấu phẩy, chấm phẩy, tab hoặc khoảng trắng. H giữ nguyên, không đổi hệ độ cao.`}
+      >
+        {(attributes) => (
+          <textarea
+            {...attributes}
+            rows={6}
+            spellCheck={false}
+            className="control font-mono leading-relaxed whitespace-pre"
+            value={text}
+            onChange={(event) => replaceText(event.target.value)}
+          />
+        )}
+      </Field>
+
+      <div className="flex flex-wrap gap-2">
+        <FileButton accept=".csv,.txt,.xyz,.asc,text/csv,text/plain" icon={FileUp} onFile={openFile}>Chọn file CSV, TXT</FileButton>
+        <Button variant="quiet" onClick={() => replaceText(EXAMPLES[system])}>Dùng ví dụ</Button>
+        <Button variant="quiet" onClick={() => replaceText('')} disabled={!text}>Xóa hết</Button>
+      </div>
+
+      {fileError && <Notice level="error" live>{fileError}</Notice>}
+      {count.swapped > 0 && (
+        <Notice level="warn" action={<Button onClick={() => setSwap(!swap)}>Đảo hai cột</Button>}>
+          {SWAP_HINT[system]} ({count.swapped} dòng).
+        </Notice>
+      )}
+      {parsed.header && <Notice>Dòng {parsed.header.line} được đọc là tiêu đề cột: {parsed.header.raw}</Notice>}
+      {parsed.duplicates.length > 0 && (
+        <Notice level="warn">Mã điểm bị trùng: {parsed.duplicates.slice(0, 5).join(', ')}{parsed.duplicates.length > 5 && ` và ${parsed.duplicates.length - 5} mã khác`}.</Notice>
+      )}
+
+      {rows.length > 0 && (
+        <>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p role="status" className="text-sm">
+              {text === EXAMPLES[system] && <span className="text-muted">Dữ liệu ví dụ, hãy thay bằng danh sách của bạn. </span>}
+              {count.total} dòng: <span className="text-contour">{count.ok} hợp lệ</span>
+              {count.warn > 0 && <>, <span className="text-amber">{count.warn} cần lưu ý</span></>}
+              {count.error > 0 && <>, <span className="text-danger">{count.error} lỗi</span></>}
+            </p>
+            {problems > 0 && (
+              <label className="inline-flex items-center gap-2 min-h-10 text-sm text-muted cursor-pointer">
+                <input type="checkbox" className="w-4 h-4 accent-contour" checked={onlyProblems} onChange={(event) => setOnlyProblems(event.target.checked)} />
+                Chỉ hiện dòng cần xem lại
+              </label>
+            )}
+          </div>
+
+          <TableScroll label="Kết quả chuyển đổi">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th className="number">Dòng</th>
+                  <th>Mã điểm</th>
+                  <th className="number">{SYSTEMS[system].first}</th>
+                  <th className="number">{SYSTEMS[system].second}</th>
+                  <th className="number">{SYSTEMS[other].first}</th>
+                  <th className="number">{SYSTEMS[other].second}</th>
+                  <th>Kiểm tra</th>
+                </tr>
+              </thead>
+              <tbody>
+                {visible.slice(0, MAX_ROWS).map((row) => {
+                  const { label, style } = STATUS[row.status];
+                  return (
+                    <tr key={row.line}>
+                      <td className="number text-muted">{row.line}</td>
+                      <td className="font-mono max-w-48 truncate" title={row.code}>{row.code}</td>
+                      <td className="number">{cell(row[inFirst], show(system))}</td>
+                      <td className="number">{cell(row[inSecond], show(system))}</td>
+                      <td className={`number ${other === 'wgs84' ? 'text-wgs' : 'text-contour'}`}>{row.status !== 'error' && cell(row[outFirst], show(other))}</td>
+                      <td className={`number ${other === 'wgs84' ? 'text-wgs' : 'text-contour'}`}>{row.status !== 'error' && cell(row[outSecond], show(other))}</td>
+                      <td className="min-w-56">
+                        <span className={`font-medium ${style}`}>{label}</span>
+                        {row.message && <span className="text-muted">. {row.message}</span>}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </TableScroll>
+          {visible.length > MAX_ROWS && (
+            <p className="text-sm text-muted">Bảng hiện {MAX_ROWS} trong {visible.length} dòng. File xuất ra có đủ tất cả.</p>
+          )}
+
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
+            <ExportButtons
+              onCsv={(options) => downloadCsv(`${name}.csv`, pointsToCsv(rows, frame, { ...options, status: true }))}
+              onGeoJson={() => downloadGeoJson(`${name}.geojson`, pointsToGeoJson(usable, frame))}
+              geoJsonDisabled={!usable.length}
+            />
+            <Button variant="primary" icon={MapPinned} disabled={!usable.length} onClick={() => onSendPoints(usable)}>
+              Đưa {usable.length} điểm lên bản đồ
+            </Button>
+          </div>
+        </>
+      )}
+      {rows.length === 0 && <p className="text-sm text-muted">Chưa có điểm nào. Dán danh sách hoặc chọn file để bắt đầu.</p>}
+    </Panel>
+  );
+}
+
+export default function VN2000Engine({ frameSelection, onFrameChange, onShowOnMap, onSendPoints }) {
+  const [system, setSystem] = useState('vn2000');
+  const [input, setInput] = useState({ first: '1195420.500', second: '605120.300' });
+  const frame = resolveFrame(frameSelection);
+
+  // Turning the direction round carries the result over, so a conversion can be checked backwards
+  const changeSystem = (next) => {
+    const [first, second] = [parseNumber(input.first), parseNumber(input.second)];
+    const result = first !== null && second !== null ? convertPoint({ first, second }, system, frame) : null;
+    if (result && result.status !== 'error') {
+      setInput(
+        next === 'wgs84'
+          ? { first: formatDegrees(result.lat, 9), second: formatDegrees(result.lon, 9) } // exact to the millimetre
+          : { first: formatMetres(result.x), second: formatMetres(result.y) }
+      );
+    } else setInput({ first: '', second: '' });
+    setSystem(next);
+  };
+
+  return (
+    <div className="space-y-6">
+      <PageHeader title="Chuyển hệ VN-2000 và WGS-84">
+        Chuyển một điểm hoặc cả danh sách, ngay trên máy bạn. Trong VN-2000, X là hướng Bắc và Y là hướng Đông.
+      </PageHeader>
+
+      <Panel bodyClassName="p-4 grid gap-5 lg:grid-cols-2">
+        <FramePicker selection={frameSelection} onChange={onFrameChange} />
+        <Segmented label="Chiều chuyển" options={DIRECTIONS} value={system} onChange={changeSystem} />
+      </Panel>
+
+      <SinglePoint system={system} frame={frame} input={input} onInput={setInput} onShowOnMap={onShowOnMap} />
+      <PointList system={system} frame={frame} onSendPoints={onSendPoints} />
+
+      <Panel title="Phạm vi sử dụng" bodyClassName="p-4 text-sm text-muted space-y-2 max-w-[80ch]">
+        <p>
+          Phép chiếu Transverse Mercator trên ellipsoid WGS-84, bộ 7 tham số tính chuyển EPSG:6960. Phép tính được kiểm
+          thử với phần mềm PROJ (lệch không quá 2 mm) và với các điểm ở Cù Lao Chàm do Trường Đại học Mỏ – Địa chất công
+          bố năm 2014.
+        </p>
+        <p>
+          Kết quả dùng để tra cứu và học tập. Khi cắm mốc hoặc lập hồ sơ, hãy dùng số liệu đo và tham số đã được cơ quan
+          có thẩm quyền xác nhận.
+        </p>
+      </Panel>
     </div>
   );
 }

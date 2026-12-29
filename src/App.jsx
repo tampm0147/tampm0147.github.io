@@ -4,6 +4,7 @@ import Showcase from './components/Showcase.jsx';
 import WebGISMap from './components/WebGISMap.jsx';
 import VN2000Engine from './components/VN2000Engine.jsx';
 import TerrainViewer3D from './components/TerrainViewer3D.jsx';
+import Curriculum from './components/Curriculum.jsx';
 import Footer from './components/Footer.jsx';
 
 export default function App() {
@@ -37,6 +38,10 @@ export default function App() {
 
         {activeTab === 'terrain3d' && (
           <TerrainViewer3D />
+        )}
+
+        {activeTab === 'curriculum' && (
+          <Curriculum onNavigate={(tab) => setActiveTab(tab)} />
         )}
       </main>
 

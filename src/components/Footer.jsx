@@ -37,6 +37,14 @@ export default function Footer({ onNavigate }) {
               </li>
               <li>
                 <button
+                  onClick={() => onNavigate('curriculum')}
+                  className="hover:text-[#00d4aa] transition-colors"
+                >
+                  Học phần chuyên ngành (HK1–HK6)
+                </button>
+              </li>
+              <li>
+                <button
                   onClick={() => onNavigate('webgis')}
                   className="hover:text-[#00d4aa] transition-colors"
                 >
@@ -56,7 +64,7 @@ export default function Footer({ onNavigate }) {
                   onClick={() => onNavigate('terrain3d')}
                   className="hover:text-[#00d4aa] transition-colors"
                 >
-                  Mô phỏng 3D & Point Cloud
+                  Mô phỏng 3D
                 </button>
               </li>
             </ul>

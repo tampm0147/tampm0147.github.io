@@ -1,12 +1,13 @@
 import React from 'react';
-import { Compass, Map, Satellite, Box, GitBranch, Radio, Layers, Activity } from 'lucide-react';
+import { Compass, Map, Satellite, Box, BookOpen, GitBranch } from 'lucide-react';
 
 export default function Header({ activeTab, setActiveTab }) {
   const tabs = [
     { id: 'showcase', label: 'Showcase & Nghiên cứu', icon: Compass, badge: 'Portfolio' },
+    { id: 'curriculum', label: 'Học phần', icon: BookOpen, badge: 'Curriculum' },
     { id: 'webgis', label: 'Bản đồ Trắc địa WebGIS', icon: Map, badge: 'Tool' },
     { id: 'vn2000', label: 'Chuyển hệ VN-2000', icon: Satellite, badge: 'Engine' },
-    { id: 'terrain3d', label: 'Mô hình 3D & Point Cloud', icon: Box, badge: 'WebGL' },
+    { id: 'terrain3d', label: 'Mô phỏng 3D', icon: Box, badge: '3D' },
   ];
 
   return (
@@ -57,13 +58,6 @@ export default function Header({ activeTab, setActiveTab }) {
 
           {/* Right Status & Links */}
           <div className="flex items-center space-x-3">
-            {/* Live RTK status simulator */}
-            <div className="hidden lg:flex items-center space-x-2 px-2.5 py-1 rounded-full bg-[#111827] border border-[#1e3a5f] text-[11px] font-mono">
-              <span className="w-2 h-2 rounded-full bg-[#00d4aa] animate-ping" />
-              <span className="text-[#94a3b8]">GNSS:</span>
-              <span className="text-[#00d4aa] font-semibold">RTK FIX (±0.008m)</span>
-            </div>
-
             <a
               href="https://github.com/tampm0147"
               target="_blank"

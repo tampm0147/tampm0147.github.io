@@ -26,6 +26,7 @@
 
   /* Typography */
   --font-body: 'Inter', system-ui, -apple-system, sans-serif;
+  --font-sans: var(--font-body);
   --font-mono: 'JetBrains Mono', 'Fira Code', monospace;
 
   /* Spacing scale */
@@ -39,6 +40,7 @@
 
 html {
   scroll-behavior: smooth;
+  scroll-padding-top: 5rem; /* sticky header */
 }
 
 body {
@@ -88,6 +90,23 @@ body::before {
 }
 .skip-link:focus {
   left: 1rem;
+}
+
+/* ──────────────────────────────────────────────
+   Loading indicator
+   ────────────────────────────────────────────── */
+
+.loading-bar {
+  width: 10rem;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, var(--color-contour), transparent) no-repeat var(--color-line);
+  background-size: 40% 100%;
+  animation: loading-sweep 1.1s ease-in-out infinite;
+}
+
+@keyframes loading-sweep {
+  from { background-position: -40% 0; }
+  to { background-position: 140% 0; }
 }
 
 /* ──────────────────────────────────────────────

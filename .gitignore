@@ -2,3 +2,12 @@ node_modules/
 dist/
 .DS_Store
 *.log
+.env
+.env.*
+
+# Internal notes and tool state: they hold local machine paths
+.claude/
+tasks/
+docs/
+SPEC.md
+CAPABILITY-MAP.md

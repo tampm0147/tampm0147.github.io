@@ -1,9 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
-import { Ruler, Square, Trash2, Download, Upload, MapPin, Eye, Layers, Crosshair, AlertTriangle, LocateFixed, Maximize2 } from 'lucide-react';
+import 'leaflet/dist/leaflet.css';
+import { Ruler, Square, Trash2, Download, Upload, MapPin, Eye, Layers, Crosshair, LocateFixed, Maximize2 } from 'lucide-react';
 import { VN2000_PROVINCES, vn2000Measure, wgs84ToVn2000 } from '../data/vn2000.js';
-import { loadGoogleMapsAPI } from '../utils/googleMapsLoader.js';
-import GoogleMutant from 'leaflet.gridlayer.googlemutant/src/Leaflet.GoogleMutant.mjs';
 
 // Sample points for the demo table. These are not field survey observations.
 const INITIAL_POINTS = [
@@ -12,25 +11,28 @@ const INITIAL_POINTS = [
   { id: 'DC_Q1_104', name: 'Điểm mẫu Q.1 #104', lat: 10.782500, lon: 106.698000, h: 5.10, type: 'Mẫu' },
 ];
 
-const GOOGLE_BASEMAPS = {
-  'google-roadmap': { label: 'Google Đường phố', type: 'roadmap' },
-  'google-satellite': { label: 'Google Vệ tinh', type: 'satellite' },
-  'google-hybrid': { label: 'Google Hybrid', type: 'hybrid' },
-  'google-terrain': { label: 'Google Địa hình', type: 'terrain' },
+const OSM_ATTRIBUTION = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
+const BASEMAPS = {
+  dark: {
+    label: 'Bản đồ tối',
+    url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', // recoloured by .dark-tiles
+    className: 'dark-tiles',
+    attribution: OSM_ATTRIBUTION,
+  },
+  satellite: {
+    label: 'Vệ tinh Esri',
+    url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+    attribution: 'Ảnh &copy; Esri, Maxar, Earthstar Geographics và cộng đồng GIS',
+  },
+  osm: { label: 'OSM', url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', attribution: OSM_ATTRIBUTION },
 };
-
-const isGoogleBasemap = (name) => Boolean(GOOGLE_BASEMAPS[name]);
-const googleMapsConfigured = Boolean(import.meta.env.VITE_GOOGLE_MAPS_API_KEY);
-const VALID_BASEMAPS = new Set(['dark', 'satellite', 'osm', ...Object.keys(GOOGLE_BASEMAPS)]);
 
 const getInitialBasemap = () => {
   try {
     const saved = window.localStorage.getItem('geosurvey_basemap');
-    if (!VALID_BASEMAPS.has(saved)) return 'dark';
-    if (isGoogleBasemap(saved) && !googleMapsConfigured) return 'dark';
-    return saved;
+    return Object.hasOwn(BASEMAPS, saved) ? saved : 'dark';
   } catch {
-    return 'dark';
+    return 'dark'; // storage can be blocked
   }
 };
 
@@ -50,16 +52,7 @@ export default function WebGISMap({ selectedCoordinate }) {
   const [measurePoints, setMeasurePoints] = useState([]);
   const [measurementResult, setMeasurementResult] = useState(null);
   const [clickedCoord, setClickedCoord] = useState(null);
-  const [googleStatus, setGoogleStatus] = useState(googleMapsConfigured ? 'idle' : 'missing_key'); // 'idle' | 'loading' | 'ready' | 'error' | 'missing_key'
-  const [googleError, setGoogleError] = useState(null);
   const [isLocating, setIsLocating] = useState(false);
-
-  // Basemaps dictionary
-  const basemapTiles = {
-    dark: 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', // recoloured by .dark-tiles
-    satellite: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
-    osm: 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
-  };
 
   // Initialize Map
   useEffect(() => {
@@ -113,49 +106,17 @@ export default function WebGISMap({ selectedCoordinate }) {
       layersRef.current.tileLayer = null;
     }
 
-    if (isGoogleBasemap(basemap)) {
-      // Google Maps basemap via GoogleMutant
-      if (googleStatus === 'ready') {
-        const googleConfig = GOOGLE_BASEMAPS[basemap];
-        const googleLayer = new GoogleMutant({
-          type: googleConfig.type,
-          maxZoom: 21,
-        });
-        googleLayer.addTo(mapInstanceRef.current);
-        layersRef.current.tileLayer = googleLayer;
-      } else if (googleStatus === 'idle') {
-        // Start loading Google Maps API
-        setGoogleStatus('loading');
-        loadGoogleMapsAPI()
-          .then((result) => {
-            if (result) {
-              setGoogleStatus('ready');
-            } else {
-              setGoogleStatus('error');
-              setGoogleError('Google Maps API không tải được (thiếu API key?)');
-              setBasemap('dark'); // fallback
-            }
-          })
-          .catch((err) => {
-            setGoogleStatus('error');
-            setGoogleError(err.message);
-            setBasemap('dark'); // fallback
-          });
-      }
-    } else {
-      // Standard tile basemap
-      const newTile = L.tileLayer(basemapTiles[basemap], {
-        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>, Esri, tampm0147',
-        className: basemap === 'dark' ? 'dark-tiles' : '',
-        maxZoom: 19,
-      }).addTo(mapInstanceRef.current);
-      layersRef.current.tileLayer = newTile;
-    }
-  }, [basemap, googleStatus]);
+    const { url, attribution, className = '' } = BASEMAPS[basemap];
+    layersRef.current.tileLayer = L.tileLayer(url, { attribution, className, maxZoom: 19 }).addTo(mapInstanceRef.current);
+  }, [basemap]);
 
   // Persist basemap choice
   useEffect(() => {
-    localStorage.setItem('geosurvey_basemap', basemap);
+    try {
+      window.localStorage.setItem('geosurvey_basemap', basemap);
+    } catch {
+      // storage can be blocked; the choice then lasts for this visit only
+    }
   }, [basemap]);
 
   // Fly to selected coordinate from VN-2000 Engine
@@ -350,6 +311,7 @@ export default function WebGISMap({ selectedCoordinate }) {
         if (mapInstanceRef.current) {
           const geoJsonLayer = L.geoJSON(json, {
             style: { color: '#00d4aa', weight: 2, fillOpacity: 0.2 },
+            pointToLayer: (_, latlng) => L.circleMarker(latlng, { radius: 6 }),
           }).addTo(mapInstanceRef.current);
           mapInstanceRef.current.fitBounds(geoJsonLayer.getBounds());
         }
@@ -367,18 +329,15 @@ export default function WebGISMap({ selectedCoordinate }) {
       {/* Control bar */}
       <div className="flex flex-wrap items-center justify-between gap-4 p-4 rounded-xl bg-[#0a0f1a] border border-[#1e3a5f]/60 font-mono text-xs">
         {/* Basemap Switcher */}
-        <div className="flex items-center space-x-2">
-          <Layers className="w-4 h-4 text-[#00d4aa]" />
+        <div className="flex items-center space-x-2 min-w-0 max-w-full">
+          <Layers className="w-4 h-4 text-[#00d4aa] shrink-0" />
           <span className="text-[#94a3b8]">Lớp nền:</span>
-          <div className="inline-flex rounded-lg bg-[#111827] p-1 border border-[#1e3a5f] max-w-full overflow-x-auto">
-            {/* Standard Basemaps */}
-            {[
-              { id: 'dark', label: 'Bản đồ Tối' },
-              { id: 'satellite', label: 'Vệ tinh Esri' },
-              { id: 'osm', label: 'OSM' },
-            ].map(({ id, label }) => (
+          <div className="flex min-w-0 rounded-lg bg-[#111827] p-1 border border-[#1e3a5f] overflow-x-auto">
+            {Object.entries(BASEMAPS).map(([id, { label }]) => (
               <button
                 key={id}
+                type="button"
+                aria-pressed={basemap === id}
                 onClick={() => setBasemap(id)}
                 className={`px-2.5 py-1 rounded whitespace-nowrap transition-all ${
                   basemap === id ? 'bg-[#00d4aa] text-[#060b18] font-bold' : 'text-[#94a3b8] hover:text-white'
@@ -387,44 +346,11 @@ export default function WebGISMap({ selectedCoordinate }) {
                 {label}
               </button>
             ))}
-
-            {/* Separator */}
-            <div className="w-px bg-[#1e3a5f] mx-1 my-0.5" />
-
-            {/* Google Basemaps */}
-            {Object.entries(GOOGLE_BASEMAPS).map(([id, { label }]) => {
-              const isDisabled = googleStatus === 'missing_key';
-              return (
-                <button
-                  key={id}
-                  onClick={() => {
-                    if (isDisabled) return;
-                    setBasemap(id);
-                  }}
-                  disabled={isDisabled}
-                  title={
-                    isDisabled
-                      ? 'Cần biến môi trường VITE_GOOGLE_MAPS_API_KEY để kích hoạt Google Maps'
-                      : label
-                  }
-                  className={`px-2.5 py-1 rounded whitespace-nowrap transition-all flex items-center space-x-1 ${
-                    isDisabled
-                      ? 'text-[#475569] cursor-not-allowed opacity-60'
-                      : basemap === id
-                      ? 'bg-[#00d4aa] text-[#060b18] font-bold'
-                      : 'text-[#94a3b8] hover:text-white'
-                  }`}
-                >
-                  <span>{label}</span>
-                  {isDisabled && <span className="text-[9px] text-[#f5a623] ml-0.5">(Cần Key)</span>}
-                </button>
-              );
-            })}
           </div>
         </div>
 
         {/* Measurement Tools */}
-        <div className="flex items-center space-x-2">
+        <div className="flex flex-wrap items-center gap-2">
           <span className="text-[#94a3b8]">Đo đạc:</span>
           <button
             onClick={() => {
@@ -468,7 +394,7 @@ export default function WebGISMap({ selectedCoordinate }) {
         </div>
 
         {/* Province selector */}
-        <div className="flex items-center space-x-2">
+        <div className="flex flex-wrap items-center gap-2">
           <span className="text-[#94a3b8]">Tỉnh thành trước 7/2025 (KTT):</span>
           <select
             value={selectedProvince.id}
@@ -486,20 +412,6 @@ export default function WebGISMap({ selectedCoordinate }) {
           </select>
         </div>
       </div>
-
-      {/* Google Maps Status Banner */}
-      {googleStatus === 'loading' && (
-        <div className="flex items-center space-x-2 px-4 py-2 rounded-lg bg-[#1e3a5f]/30 border border-[#1e3a5f] text-xs font-mono text-[#94a3b8]">
-          <div className="animate-spin w-3.5 h-3.5 border-2 border-[#00d4aa] border-t-transparent rounded-full" />
-          <span>Đang tải Google Maps API...</span>
-        </div>
-      )}
-      {googleStatus === 'error' && googleError && (
-        <div className="flex items-center space-x-2 px-4 py-2 rounded-lg bg-[#ef4444]/10 border border-[#ef4444]/40 text-xs font-mono text-[#ef4444]">
-          <AlertTriangle className="w-3.5 h-3.5" />
-          <span>Google Maps: {googleError}</span>
-        </div>
-      )}
 
       {/* Main Map Box */}
       <div className="relative rounded-2xl overflow-hidden border border-[#1e3a5f]/80 shadow-2xl bg-[#0a0f1a]">

@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   BookOpen,
   Search,
@@ -17,6 +17,7 @@ import {
   TOOL_META,
   filterCourses,
 } from '../data/curriculum.js';
+import { pageTitle } from '../utils/routes.js';
 
 const TOOL_ICONS = {
   webgis: Map,
@@ -24,10 +25,9 @@ const TOOL_ICONS = {
   terrain3d: Box,
 };
 
-export default function Curriculum({ onNavigate }) {
+export default function Curriculum({ courseId, onNavigate }) {
   const [selectedSemester, setSelectedSemester] = useState('all');
   const [query, setQuery] = useState('');
-  const [selectedCourseId, setSelectedCourseId] = useState(null);
   const detailRef = useRef(null);
 
   const semesterCounts = useMemo(() => {
@@ -48,25 +48,21 @@ export default function Curriculum({ onNavigate }) {
   );
 
   const selectedCourse = useMemo(
-    () => filteredCourses.find((c) => c.id === selectedCourseId) || null,
-    [filteredCourses, selectedCourseId]
+    () => CURRICULUM_COURSES.find((c) => c.id === courseId) || null,
+    [courseId]
   );
+
+  useEffect(() => {
+    document.title = pageTitle('curriculum', selectedCourse?.title);
+    if (selectedCourse) detailRef.current?.scrollIntoView({ block: 'start' });
+  }, [selectedCourse]);
 
   const readyCount = useMemo(
     () => CURRICULUM_COURSES.filter((c) => c.status === 'ready').length,
     []
   );
 
-  const handleSelectCourse = (courseId) => {
-    if (selectedCourseId === courseId) {
-      setSelectedCourseId(null);
-      return;
-    }
-    setSelectedCourseId(courseId);
-    requestAnimationFrame(() => {
-      detailRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-    });
-  };
+  const handleSelectCourse = (id) => onNavigate('curriculum', id === courseId ? null : id);
 
   const handleResetFilters = () => {
     setSelectedSemester('all');
@@ -165,6 +161,12 @@ export default function Curriculum({ onNavigate }) {
         </div>
       </section>
 
+      {courseId && !selectedCourse && (
+        <p role="status" className="p-4 rounded-lg bg-[#111827] border border-[#f5a623]/40 text-sm text-[#e8edf5]">
+          Không có học phần nào ứng với liên kết này. Bạn có thể chọn môn trong danh sách dưới đây.
+        </p>
+      )}
+
       {/* Course Grid */}
       {filteredCourses.length === 0 ? (
         <section className="rounded-xl bg-[#0a0f1a] border border-[#1e3a5f]/70 p-10 text-center space-y-3">
@@ -176,7 +178,7 @@ export default function Curriculum({ onNavigate }) {
             onClick={handleResetFilters}
             className="inline-flex items-center px-4 py-2 rounded-lg bg-[#111827] border border-[#00d4aa]/40 text-[#00d4aa] text-xs font-mono hover:bg-[#00d4aa]/10 transition-colors cursor-pointer"
           >
-            Xem lại tất cả 28 môn
+            Xem lại tất cả {CURRICULUM_COURSES.length} môn
           </button>
         </section>
       ) : (
@@ -277,7 +279,7 @@ export default function Curriculum({ onNavigate }) {
 
             <button
               type="button"
-              onClick={() => setSelectedCourseId(null)}
+              onClick={() => onNavigate('curriculum')}
               aria-label="Đóng chi tiết học phần"
               className="inline-flex items-center space-x-1 px-3 py-1.5 rounded-lg bg-[#111827] border border-[#1e3a5f] text-xs font-mono text-[#94a3b8] hover:text-white hover:border-[#00d4aa]/40 transition-colors shrink-0 cursor-pointer"
             >

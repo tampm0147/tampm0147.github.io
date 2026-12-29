@@ -1,95 +1,76 @@
 import React from 'react';
-import { Compass, Map, Satellite, Box, BookOpen, GitBranch } from 'lucide-react';
+import { BookOpen, Box, Compass, GitBranch, Map, Satellite } from 'lucide-react';
+import SurveyMark from './SurveyMark.jsx';
+import { SITE_NAME, TABS } from '../data/tabs.js';
+import { buildHash } from '../utils/routes.js';
 
-export default function Header({ activeTab, setActiveTab }) {
-  const tabs = [
-    { id: 'showcase', label: 'Showcase & Nghiên cứu', icon: Compass, badge: 'Portfolio' },
-    { id: 'curriculum', label: 'Học phần', icon: BookOpen, badge: 'Curriculum' },
-    { id: 'webgis', label: 'Bản đồ Trắc địa WebGIS', icon: Map, badge: 'Tool' },
-    { id: 'vn2000', label: 'Chuyển hệ VN-2000', icon: Satellite, badge: 'Engine' },
-    { id: 'terrain3d', label: 'Mô phỏng 3D', icon: Box, badge: '3D' },
-  ];
+const ICONS = { showcase: Compass, curriculum: BookOpen, webgis: Map, vn2000: Satellite, terrain3d: Box };
+
+export default function Header({ activeTab, onIntent }) {
+  const linkProps = (id) => ({
+    href: buildHash(id),
+    'aria-current': activeTab === id ? 'page' : undefined,
+    onPointerEnter: () => onIntent(id),
+    onFocus: () => onIntent(id),
+  });
 
   return (
-    <header className="sticky top-0 z-50 bg-[#060b18]/90 backdrop-blur-md border-b border-[#1e3a5f]/60">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex items-center justify-between h-16">
-          {/* Logo & Brand */}
-          <div className="flex items-center space-x-3 cursor-pointer" onClick={() => setActiveTab('showcase')}>
-            <div className="w-10 h-10 rounded-lg bg-gradient-to-br from-[#00d4aa] to-[#2347e8] flex items-center justify-center shadow-lg shadow-[#00d4aa]/20 border border-[#00d4aa]/40">
-              <Compass className="w-6 h-6 text-[#060b18] animate-pulse" />
-            </div>
-            <div>
-              <div className="flex items-center space-x-2">
-                <span className="font-bold text-lg tracking-tight text-white font-mono">
-                  GEOSURVEY<span className="text-[#00d4aa]">.STUDIO</span>
-                </span>
-                <span className="hidden sm:inline-block px-2 py-0.5 text-[10px] font-mono font-semibold bg-[#111827] text-[#00d4aa] border border-[#00d4aa]/30 rounded">
-                  HCMUNRE
-                </span>
-              </div>
-              <p className="text-[11px] text-[#94a3b8] font-mono tracking-wide">
-                Trần Thanh Tâm • Geomatics & WebGIS
-              </p>
-            </div>
-          </div>
+    <>
+      <header className="sticky top-0 z-50 bg-[#060b18]/95 backdrop-blur-md border-b border-[#1e3a5f]/70">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
+          <a href={buildHash('showcase')} className="flex items-center gap-3 rounded-md">
+            <SurveyMark className="w-8 h-8 text-[#00d4aa] shrink-0" />
+            <span className="leading-tight">
+              <span className="block font-bold text-white">{SITE_NAME}</span>
+              <span className="block text-xs text-[#94a3b8]">Trần Thanh Tâm, HCMUNRE</span>
+            </span>
+          </a>
 
-          {/* Navigation Tabs */}
-          <nav className="hidden md:flex items-center space-x-1">
-            {tabs.map((tab) => {
-              const Icon = tab.icon;
-              const isActive = activeTab === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  onClick={() => setActiveTab(tab.id)}
-                  className={`flex items-center space-x-2 px-3 py-2 rounded-md text-xs font-mono transition-all duration-200 ${
-                    isActive
-                      ? 'bg-[#00d4aa]/15 text-[#00d4aa] border border-[#00d4aa]/40 shadow-sm shadow-[#00d4aa]/10'
-                      : 'text-[#94a3b8] hover:text-white hover:bg-[#111827]'
-                  }`}
-                >
-                  <Icon className={`w-4 h-4 ${isActive ? 'text-[#00d4aa]' : 'text-[#64748b]'}`} />
-                  <span>{tab.label}</span>
-                </button>
-              );
-            })}
+          <nav aria-label="Điều hướng chính" className="hidden md:flex items-stretch h-full">
+            {TABS.map(({ id, label, shortLabel }) => (
+              <a
+                key={id}
+                {...linkProps(id)}
+                className="flex items-center px-3 lg:px-4 text-sm border-b-2 border-transparent text-[#94a3b8] hover:text-white transition-colors aria-[current=page]:text-[#00d4aa] aria-[current=page]:border-[#00d4aa]"
+              >
+                <span className="lg:hidden">{shortLabel}</span>
+                <span className="hidden lg:inline">{label}</span>
+              </a>
+            ))}
           </nav>
 
-          {/* Right Status & Links */}
-          <div className="flex items-center space-x-3">
-            <a
-              href="https://github.com/tampm0147"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="flex items-center space-x-1.5 px-3 py-1.5 rounded-md bg-[#111827] text-[#94a3b8] hover:text-white hover:border-[#00d4aa]/40 border border-[#1e3a5f] text-xs font-mono transition-colors"
-            >
-              <GitBranch className="w-4 h-4" />
-              <span className="hidden sm:inline">GitHub</span>
-            </a>
-          </div>
+          <a
+            href="https://github.com/tampm0147"
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="GitHub của Trần Thanh Tâm (mở tab mới)"
+            className="inline-flex items-center gap-2 min-w-11 min-h-11 md:min-h-9 justify-center px-3 rounded-md bg-[#111827] border border-[#1e3a5f] text-sm text-[#94a3b8] hover:text-white hover:border-[#00d4aa]/50 transition-colors"
+          >
+            <GitBranch className="w-4 h-4" aria-hidden="true" />
+            <span className="hidden lg:inline">GitHub</span>
+          </a>
         </div>
+      </header>
 
-        {/* Mobile Navigation bar */}
-        <div className="md:hidden flex items-center justify-around py-2 border-t border-[#1e3a5f]/40 overflow-x-auto">
-          {tabs.map((tab) => {
-            const Icon = tab.icon;
-            const isActive = activeTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                onClick={() => setActiveTab(tab.id)}
-                className={`flex flex-col items-center py-1 px-2 text-[10px] font-mono ${
-                  isActive ? 'text-[#00d4aa] font-semibold' : 'text-[#94a3b8]'
-                }`}
-              >
-                <Icon className="w-4 h-4 mb-0.5" />
-                <span>{tab.badge}</span>
-              </button>
-            );
-          })}
-        </div>
-      </div>
-    </header>
+      {/* On phones the sections sit at the bottom edge, within reach of the thumb */}
+      <nav
+        aria-label="Điều hướng chính"
+        className="md:hidden fixed bottom-0 inset-x-0 z-50 flex bg-[#060b18]/95 backdrop-blur-md border-t border-[#1e3a5f] pb-[env(safe-area-inset-bottom)]"
+      >
+        {TABS.map(({ id, shortLabel }) => {
+          const Icon = ICONS[id];
+          return (
+            <a
+              key={id}
+              {...linkProps(id)}
+              className="flex-1 min-w-0 min-h-14 flex flex-col items-center justify-center gap-1 text-[11px] border-t-2 -mt-px border-transparent text-[#94a3b8] aria-[current=page]:text-[#00d4aa] aria-[current=page]:border-[#00d4aa] aria-[current=page]:font-semibold"
+            >
+              <Icon className="w-5 h-5" aria-hidden="true" />
+              {shortLabel}
+            </a>
+          );
+        })}
+      </nav>
+    </>
   );
 }
